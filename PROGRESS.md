@@ -1,0 +1,277 @@
+# PantryPulse Progress
+
+## Phase 1 Foundation Started
+
+### Completed
+
+- Created project structure for React frontend and Rust backend.
+- Added PostgreSQL schema migration for users, foods, meals, goals, admin settings, audit logs, and households.
+- Added application-level encryption at rest for user profiles, foods, meal logs, and goals.
+- Added HMAC blind indexes for email and barcode lookup without storing plaintext lookup values.
+- Implemented first-user-admin registration rule.
+- Implemented JWT login and authenticated API access.
+- Implemented local food creation/search and meal logging APIs.
+- Implemented daily macro totals and editable goals.
+- Implemented admin settings foundation.
+- Added federation status endpoint with privacy-first defaults.
+- Added health provider adapter trait for future integrations.
+- Added Docker Compose, service Dockerfiles, and environment template.
+- Added required documentation files.
+
+### Remaining
+
+- Add passkeys/WebAuthn.
+- Add invitation-based registration.
+- Add barcode camera scanner in the frontend.
+- Add household membership and shared foods.
+- Add import/export flows.
+- Add OCR review workflow.
+- Add health provider implementations.
+- Add automated backend and frontend test suites.
+
+### Architecture Decisions
+
+- Use JWT for the first authentication pass; add device/session tables later.
+- Store meal macro snapshots at log time inside encrypted meal payloads.
+- Default foods to `visibility='local'`.
+- Serve OpenAPI JSON from the backend with `utoipa`.
+- Keep federation disabled and metadata-only until explicit sharing flows exist.
+- Use XChaCha20-Poly1305 for app-level ciphertext and HMAC-SHA256 blind indexes for equality lookups.
+
+### Known Issues
+
+- Host environment currently lacks Rust/Cargo, so backend verification should be run through Docker or on a machine with Rust installed.
+- Frontend dependencies must be installed before local Vite commands can run.
+- Docker CLI is present in the current environment, but the Docker daemon socket was unavailable during verification.
+- Losing `DATA_ENCRYPTION_KEY` makes encrypted user data unrecoverable; key rotation tooling is not implemented yet.
+
+### Technical Debt
+
+- Runtime admin settings are persisted but not yet merged back into effective config for every feature gate.
+- Auth currently uses bearer JWTs without persistent session/device records.
+- API tests are not yet present.
+- Encrypted food search currently decrypts a bounded recent result set and filters in application code.
+- Meal date buckets remain plaintext for daily dashboard queries.
+
+### New Dependencies
+
+- Backend: Axum, Tokio, SQLx, Utoipa, Argon2, jsonwebtoken, tower-http, tracing, XChaCha20-Poly1305, HMAC-SHA256.
+- Frontend: React, Vite 8, TypeScript 6, lucide-react.
+
+### API Changes
+
+- Added `/api/health/*`.
+- Added `/api/auth/*`.
+- Added `/api/foods/*`.
+- Added `/api/meals/*`.
+- Added `/api/goals/*`.
+- Added `/api/admin/settings`.
+- Added `/api/federation/status`.
+
+### Database Changes
+
+- Added initial PostgreSQL migration `0001_initial.sql`.
+- Added encryption migration `0002_encrypt_user_payloads.sql`.
+- User-owned payload columns now store ciphertext instead of plaintext nutrition/profile/log data.
+- Existing plaintext rows require a manual re-encryption migration before applying `0002_encrypt_user_payloads.sql`.
+
+### Verification
+
+- `docker compose config` succeeds.
+- `npm run build` succeeds for the frontend.
+- `npm audit --audit-level=high` reports zero vulnerabilities after Vite dependency updates.
+- Backend compile and formatting checks are pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
+
+## Phase 2 Health Integration Foundation
+
+### Completed
+
+- Added encrypted health sample storage.
+- Added encrypted health connection metadata storage.
+- Added health provider descriptors for Mock, Health Connect, Samsung Health, and Garmin.
+- Added direct mock provider sync for local validation.
+- Added manual health sample import endpoint for bridge/export flows.
+- Added daily health summary endpoint with decrypted totals.
+- Added frontend Health tab with provider status, mock sync, manual sample entry, daily totals, and sample list.
+- Updated OpenAPI annotations for health provider and sample endpoints.
+- Updated documentation for provider modes, encrypted health storage, and remaining bridge work.
+
+### Remaining
+
+- Build the Android Health Connect bridge/export flow.
+- Build Samsung Health export/import compatibility flow.
+- Add Garmin OAuth, token encryption, and provider API sync.
+- Add provider-specific deduplication tests.
+- Add health trend analytics and sleep/intake/workout insights.
+
+### Architecture Decisions
+
+- Store exact health sample values, sample kinds, and sample timestamps in encrypted payloads.
+- Keep `provider_id` and `recorded_date` plaintext for adapter bookkeeping and daily dashboard queries.
+- Use HMAC blind indexes for provider source sample IDs to support idempotent sync without storing source IDs.
+- Treat native mobile health stores as bridge/import providers from the web app.
+
+### Known Issues
+
+- Health Connect and Samsung Health are not directly readable from the web frontend; they need a trusted bridge or export flow.
+- Garmin is represented as an adapter slot, but OAuth/token sync is not implemented.
+
+### Technical Debt
+
+- Runtime admin settings for health providers are accepted but not yet merged into effective feature flags.
+- Health summaries currently decrypt a single day of samples in the backend; longer trend queries will need bounded range handling.
+
+### API Changes
+
+- Added `GET /api/health/providers`.
+- Added `GET /api/health/daily`.
+- Added `POST /api/health/samples`.
+- Added `POST /api/health/sync`.
+
+### Database Changes
+
+- Added migration `0003_health_integrations.sql`.
+- Added `health_connections`.
+- Added `health_samples`.
+
+### Verification
+
+- `docker compose config` succeeds.
+- `npm run build` succeeds for the frontend.
+- `npm audit --audit-level=high` reports zero vulnerabilities.
+- Backend compile and formatting checks remain pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
+
+## Phase 3 OCR, AI, And Household Sharing Foundation
+
+### Completed
+
+- Added encrypted food-entry draft storage for OCR and AI review flows.
+- Added local OCR/plain-text nutrition parser for draft creation.
+- Added AI status endpoint and gated AI draft creation endpoint.
+- Enforced review-before-save by creating foods only through draft confirmation.
+- Added household membership table.
+- Added encrypted household creation and listing APIs.
+- Added household food sharing through food visibility updates.
+- Tightened household and instance visibility checks for draft confirmation and food sharing.
+- Added frontend Scan tab for OCR text parsing, AI drafts, draft review, confirmation, and household creation.
+- Updated API, architecture, security, deployment, Docker, README, changelog, and progress documentation.
+
+### Remaining
+
+- Add real OCR service container integration.
+- Add nutrition label image upload/object storage flow.
+- Add OCR confidence scoring and per-field provenance.
+- Implement cloud/local/custom AI provider adapters.
+- Add household invitations and member management.
+- Add automated backend tests for OCR/AI drafts and household sharing.
+
+### Architecture Decisions
+
+- Store raw OCR text, AI prompts, parsed nutrition fields, and draft warnings as encrypted draft payloads.
+- Keep draft `source` and `status` plaintext for review queues.
+- Keep OCR and AI output as drafts until explicit confirmation.
+- Household names are encrypted; household membership IDs remain plaintext for authorization checks.
+
+### Known Issues
+
+- The OCR parser is heuristic text parsing, not a real OCR engine.
+- AI provider calls are not implemented; enabled local/custom AI modes currently use the same draft parser path.
+- Household sharing has owner-created households only; invite flow is not implemented.
+
+### Technical Debt
+
+- Runtime admin settings are still not merged into effective feature flags.
+- Shared food visibility is implemented, but no frontend control exists for sharing existing non-draft foods.
+- Draft confirmation creates a food but does not yet preserve field-level OCR confidence metadata.
+
+### API Changes
+
+- Added `GET /api/ocr/drafts`.
+- Added `POST /api/ocr/drafts`.
+- Added `POST /api/ocr/drafts/{draft_id}/confirm`.
+- Added `GET /api/ai/status`.
+- Added `POST /api/ai/food-drafts`.
+- Added `GET /api/households`.
+- Added `POST /api/households`.
+- Added `PATCH /api/foods/{food_id}/share`.
+
+### Database Changes
+
+- Added migration `0004_phase3_ocr_ai_households.sql`.
+- Added `household_members`.
+- Added `food_entry_drafts`.
+
+### Verification
+
+- `docker compose config` succeeds.
+- `npm run build` succeeds for the frontend.
+- `npm audit --audit-level=high` reports zero vulnerabilities.
+- Backend compile and formatting checks remain pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
+- Vite dev server reports ready at `http://localhost:5174/`.
+- `docker compose build backend` is blocked by the missing Docker daemon socket at `/Users/gramzon/.docker/run/docker.sock`.
+
+## Phase 4 Household Features
+
+### Completed
+
+- Added encrypted household shared meal storage and API endpoints.
+- Added encrypted household recipe storage and API endpoints.
+- Added encrypted household challenge and challenge check-in storage.
+- Added household analytics computed from explicit shared household records.
+- Added frontend Household workspace for shared meals, recipes, challenges, check-ins, and analytics.
+- Kept personal meal logs and health samples out of household analytics by default.
+- Updated API, architecture, security, README, changelog, and progress documentation.
+
+### Remaining
+
+- Add household invitations and member management.
+- Add shared meal-to-personal-log copying.
+- Add recipe editing, deleting, and recipe-to-food conversion.
+- Add challenge leaderboards and richer participant display names.
+- Add automated backend tests for shared meals, recipes, challenges, and analytics.
+
+### Architecture Decisions
+
+- Store shared household collaboration payloads as encrypted records separate from personal meal logs.
+- Keep household IDs, membership IDs, challenge metrics, and date buckets plaintext for authorization and bounded analytics.
+- Treat challenge check-ins as explicit shared values, rather than reading private health samples automatically.
+- Compute household analytics from shared meals, recipes, and challenges only.
+
+### Known Issues
+
+- Household membership is still owner-only because invitations are not implemented.
+- Challenge progress displays user-submitted totals, but not member-level leaderboards.
+- Shared recipes are create/list only in this phase.
+
+### Technical Debt
+
+- Household features are concentrated in `api/households`; split submodules as behavior grows.
+- Shared meal logging does not yet create personal meal log entries.
+- Challenge check-in timestamps reuse `created_at` on update; a separate `updated_at` column would be clearer.
+
+### API Changes
+
+- Added `GET /api/households/{household_id}/analytics`.
+- Added `GET /api/households/{household_id}/shared-meals`.
+- Added `POST /api/households/{household_id}/shared-meals`.
+- Added `GET /api/households/{household_id}/recipes`.
+- Added `POST /api/households/{household_id}/recipes`.
+- Added `GET /api/households/{household_id}/challenges`.
+- Added `POST /api/households/{household_id}/challenges`.
+- Added `POST /api/households/{household_id}/challenges/{challenge_id}/checkins`.
+
+### Database Changes
+
+- Added migration `0005_phase4_household_features.sql`.
+- Added `household_shared_meals`.
+- Added `household_recipes`.
+- Added `household_challenges`.
+- Added `household_challenge_checkins`.
+
+### Verification
+
+- `docker compose config` succeeds.
+- `npm run build` succeeds for the frontend.
+- `npm audit --audit-level=high` reports zero vulnerabilities.
+- Backend compile and formatting checks remain pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
+- `docker compose build backend` is blocked by the missing Docker daemon socket at `/Users/gramzon/.docker/run/docker.sock`.

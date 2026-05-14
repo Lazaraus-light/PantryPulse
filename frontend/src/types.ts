@@ -1,0 +1,260 @@
+export type User = {
+  id: string;
+  email: string;
+  display_name: string;
+  role: "admin" | "member" | string;
+};
+
+export type AuthResponse = {
+  token: string;
+  user: User;
+};
+
+export type Food = {
+  id: string;
+  household_id?: string | null;
+  barcode?: string | null;
+  name: string;
+  brand?: string | null;
+  serving_size_amount: number;
+  serving_size_unit: string;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  sugar_g: number;
+  sodium_mg: number;
+  source: string;
+  visibility: string;
+};
+
+export type FoodDraftPayload = {
+  barcode?: string | null;
+  name: string;
+  brand?: string | null;
+  serving_size_amount: number;
+  serving_size_unit: string;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g?: number | null;
+  sugar_g?: number | null;
+  sodium_mg?: number | null;
+};
+
+export type FoodEntryDraft = {
+  id: string;
+  source: string;
+  status: string;
+  raw_text: string;
+  image_reference?: string | null;
+  parsed_food: FoodDraftPayload;
+  warnings: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConfirmDraftResponse = {
+  draft: FoodEntryDraft;
+  food: Food;
+};
+
+export type AiStatus = {
+  enabled: boolean;
+  provider_mode: string;
+  custom_endpoint_configured: boolean;
+  auto_save_allowed: boolean;
+};
+
+export type Household = {
+  id: string;
+  name: string;
+  role: string;
+  created_at: string;
+};
+
+export type HouseholdMacroTotals = {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+};
+
+export type HouseholdAnalytics = {
+  household_id: string;
+  date: string;
+  member_count: number;
+  shared_meal_count: number;
+  recipe_count: number;
+  active_challenge_count: number;
+  shared_meal_totals: HouseholdMacroTotals;
+};
+
+export type HouseholdSharedMeal = {
+  id: string;
+  household_id: string;
+  created_by?: string | null;
+  name: string;
+  meal_type: string;
+  served_at: string;
+  servings: number;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  total_calories: number;
+  total_protein_g: number;
+  total_carbs_g: number;
+  total_fat_g: number;
+  total_fiber_g: number;
+  notes?: string | null;
+  created_at: string;
+};
+
+export type HouseholdRecipe = {
+  id: string;
+  household_id: string;
+  created_by?: string | null;
+  name: string;
+  description?: string | null;
+  servings: number;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  ingredients: string[];
+  instructions: string[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type HouseholdChallenge = {
+  id: string;
+  household_id: string;
+  created_by?: string | null;
+  name: string;
+  description?: string | null;
+  metric: string;
+  target_value: number;
+  start_date: string;
+  end_date: string;
+  total_value: number;
+  my_value: number;
+  created_at: string;
+};
+
+export type HouseholdChallengeCheckin = {
+  id: string;
+  challenge_id: string;
+  user_id: string;
+  checkin_date: string;
+  value: number;
+  note?: string | null;
+  created_at: string;
+};
+
+export type MealLog = {
+  id: string;
+  food_id?: string | null;
+  meal_type: string;
+  logged_at: string;
+  serving_multiplier: number;
+  food_name_snapshot: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+};
+
+export type MacroTotals = {
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+};
+
+export type DailyMealsResponse = {
+  date: string;
+  totals: MacroTotals;
+  meals: MealLog[];
+};
+
+export type Goal = {
+  id: string;
+  target_calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  step_goal: number;
+  goal_type: string;
+  updated_at: string;
+};
+
+export type HealthProvider = {
+  id: string;
+  display_name: string;
+  enabled: boolean;
+  configured: boolean;
+  status: string;
+  connection_mode: string;
+  supports_sync: boolean;
+  capabilities: string[];
+  privacy_note: string;
+  last_synced_at?: string | null;
+};
+
+export type HealthSample = {
+  id: string;
+  provider_id: string;
+  kind: string;
+  value: number;
+  unit: string;
+  recorded_at: string;
+  metadata: Record<string, string>;
+  created_at: string;
+};
+
+export type HealthDailyTotals = {
+  steps: number;
+  calories_burned: number;
+  workout_minutes: number;
+  sleep_minutes: number;
+  latest_weight_kg?: number | null;
+  latest_body_fat_percent?: number | null;
+};
+
+export type DailyHealthResponse = {
+  date: string;
+  totals: HealthDailyTotals;
+  samples: HealthSample[];
+};
+
+export type SyncHealthResponse = {
+  provider_id: string;
+  inserted: number;
+  skipped: number;
+  samples: HealthSample[];
+};
+
+export type FederationStatus = {
+  enabled: boolean;
+  private_by_default: boolean;
+  shared_data_classes: string[];
+  never_shared_automatically: string[];
+};
+
+export type AdminSettings = {
+  app_mode: string;
+  registration_mode: string;
+  allow_public_registration: boolean;
+  feature_defaults: Record<string, boolean>;
+  runtime_settings: Record<string, unknown>;
+};
