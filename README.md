@@ -1,6 +1,6 @@
 # PantryPulse
 
-PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-user-admin registration, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, and mock sync. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics.
+PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-user-admin registration, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, and mock sync. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated blueprint stabilization pass has also split the frontend into layout, page, route, context, component, feature, hook, utility, and theme layers with persistent light/dark/OLED/system themes.
 
 ## Quick Start With Docker
 
@@ -59,7 +59,7 @@ cargo run
 ## Repository Layout
 
 - `backend/`: Rust Axum API and SQLx migrations
-- `frontend/`: React/Vite PWA frontend
+- `frontend/`: React/Vite PWA frontend with feature-oriented `components/`, `pages/`, `layouts/`, `contexts/`, `routes/`, `hooks/`, `themes/`, and `features/` folders
 - `docker-compose.yml`: self-hostable app stack
 - `.env.example`: runtime configuration template
 - `PantryPulse_Project_Blueprint.md`: source blueprint

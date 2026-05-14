@@ -77,6 +77,7 @@ pub trait HealthProvider: Send + Sync {
 }
 
 #[derive(Debug, thiserror::Error)]
+#[allow(dead_code)]
 pub enum HealthProviderError {
     #[error("provider is disabled")]
     Disabled,

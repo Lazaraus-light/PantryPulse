@@ -275,3 +275,51 @@
 - `npm audit --audit-level=high` reports zero vulnerabilities.
 - Backend compile and formatting checks remain pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
 - `docker compose build backend` is blocked by the missing Docker daemon socket at `/Users/gramzon/.docker/run/docker.sock`.
+
+## Updated Blueprint Stabilization And Frontend Refactor
+
+### Completed
+
+- Updated the backend Docker builder image to `rust:1.88-bookworm`.
+- Split `App.tsx` from a monolithic file into app orchestration plus page, layout, route, component, context, hook, feature, theme, and utility layers.
+- Added a persistent theme system with `system`, `light`, `dark`, and `oled` preferences.
+- Added CSS variable theme tokens for light, dark, and OLED dark modes.
+- Added lightweight hash-based route synchronization for the existing app screens.
+- Added feature folder scaffolding matching the updated blueprint boundaries.
+
+### Remaining
+
+- Continue moving page-specific state into individual feature folders.
+- Add route-level code splitting when the app grows beyond the current prototype.
+- Add real barcode scanning and Open Food Facts lookup.
+- Add import/export, privacy dashboard, and session/device management.
+
+### Refactors
+
+- `frontend/src/App.tsx` now owns app-level state and screen orchestration only.
+- `frontend/src/pages/AppPages.tsx` contains current route-level views.
+- `frontend/src/layouts/AppLayout.tsx` owns the authenticated shell, status strip, theme selector, and bottom navigation.
+- `frontend/src/contexts/ThemeContext.tsx` owns theme preference persistence and applied theme state.
+- `frontend/src/routes/routes.tsx` owns screen definitions and hash route parsing.
+
+### Technical Debt
+
+- Page views are grouped in a single `AppPages.tsx` file; split into one file per page as the next cleanup.
+- The router is intentionally lightweight hash routing; `react-router-dom` can replace it when dependency expansion is approved.
+- Feature folders are scaffolded, but most feature logic still needs to migrate from `pages/AppPages.tsx`.
+
+### API Changes
+
+- None.
+
+### Database Changes
+
+- None.
+
+### Docker Changes
+
+- Changed backend Docker builder image from floating `rust:bookworm` to `rust:1.88-bookworm`.
+
+### Verification
+
+- `npm run build` succeeds for the frontend.

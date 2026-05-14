@@ -17,4 +17,3 @@ COPY --from=builder /app/target/release/pantrypulse-backend /usr/local/bin/pantr
 
 EXPOSE 8080
 CMD ["pantrypulse-backend"]
-

@@ -2,6 +2,8 @@
 
 ## 0.1.0 - Phase 1 Foundation
 
+- Refactored the frontend into layout, page, route, context, component, feature, hook, theme, and utility layers with persistent light/dark/OLED/system themes.
+- Updated the backend Docker builder image to `rust:1.88-bookworm`.
 - Added Phase 4 household collaboration with encrypted shared meals, recipes, challenges, check-ins, analytics, and frontend Household workspace.
 - Added Phase 3 OCR/AI review foundation with encrypted food-entry drafts, AI status, draft confirmation, household creation, and household food sharing.
 - Added Phase 2 health provider foundation with encrypted health samples, provider registry, mock sync, and frontend Health tab.

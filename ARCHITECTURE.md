@@ -14,6 +14,17 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - OCR/AI food-entry draft review
 - Household shared meals, recipes, challenges, and analytics
 - Admin/privacy status views
+- Persistent theme preferences for light, dark, OLED dark, and system modes
+
+Frontend code is now organized by app layer:
+
+- `layouts`: authenticated app shell and navigation
+- `pages`: route-level view components
+- `components`: reusable UI primitives
+- `contexts`: cross-cutting React providers such as themes
+- `routes`: route registry and hash-route helpers
+- `features`: feature ownership folders for future extraction
+- `hooks`, `themes`, and `utils`: shared behavior and formatting
 
 ## Backend
 
