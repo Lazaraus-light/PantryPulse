@@ -27,6 +27,15 @@ export type Food = {
   sodium_mg: number;
   source: string;
   visibility: string;
+  is_favorite: boolean;
+};
+
+export type BarcodeLookupResponse = {
+  barcode: string;
+  source: "local" | "open_food_facts" | "not_found" | string;
+  food?: Food | null;
+  draft?: FoodDraftPayload | null;
+  message: string;
 };
 
 export type FoodDraftPayload = {

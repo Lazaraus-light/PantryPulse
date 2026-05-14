@@ -1,7 +1,7 @@
-import { Activity, Camera, Gauge, Plus, Settings, Target, Users } from "lucide-react";
+import { Activity, Gauge, Plus, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
-export type Screen = "today" | "log" | "goals" | "health" | "scan" | "household" | "admin";
+export type Screen = "today" | "health" | "add" | "settings";
 export type AuthMode = "register" | "login";
 
 export type AppRoute = {
@@ -13,12 +13,9 @@ export type AppRoute = {
 
 export const appRoutes: AppRoute[] = [
   { id: "today", label: "Today", title: "Today", icon: <Gauge size={20} /> },
-  { id: "log", label: "Log", title: "Log Meal", icon: <Plus size={20} /> },
-  { id: "goals", label: "Goals", title: "Goals", icon: <Target size={20} /> },
   { id: "health", label: "Health", title: "Health", icon: <Activity size={20} /> },
-  { id: "scan", label: "Scan", title: "Scan", icon: <Camera size={20} /> },
-  { id: "household", label: "House", title: "Household", icon: <Users size={20} /> },
-  { id: "admin", label: "Admin", title: "Admin", icon: <Settings size={20} /> }
+  { id: "add", label: "Add", title: "Quick Add", icon: <Plus size={24} /> },
+  { id: "settings", label: "Settings", title: "Settings", icon: <Settings size={20} /> }
 ];
 
 export function titleForScreen(screen: Screen) {
@@ -31,5 +28,11 @@ export function isScreen(value: string): value is Screen {
 
 export function screenFromHash(hash = window.location.hash): Screen {
   const value = hash.replace(/^#\/?/, "");
+  if (value === "log" || value === "scan") {
+    return "add";
+  }
+  if (value === "goals" || value === "household" || value === "admin") {
+    return "settings";
+  }
   return isScreen(value) ? value : "today";
 }

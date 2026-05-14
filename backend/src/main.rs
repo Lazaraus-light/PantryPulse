@@ -5,6 +5,7 @@ mod crypto;
 mod database;
 mod error;
 mod health;
+mod ocr;
 mod state;
 
 use std::net::SocketAddr;

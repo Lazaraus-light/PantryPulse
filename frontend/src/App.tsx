@@ -1,16 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { emptyDaily, emptyHealth, defaultGoal } from "./features/app/defaults";
+import { AddSheet } from "./features/add/AddSheet";
+import { HealthView } from "./features/health/HealthView";
 import { AppLayout } from "./layouts/AppLayout";
-import {
-  AdminView,
-  AuthScreen,
-  GoalsView,
-  HealthView,
-  HouseholdView,
-  LogView,
-  ReviewView,
-  TodayView
-} from "./pages/AppPages";
+import { AuthScreen } from "./pages/AuthPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { TodayView } from "./pages/TodayPage";
 import { screenFromHash, type Screen } from "./routes/routes";
 import { api } from "./services/api";
 import type {
@@ -200,31 +195,6 @@ export default function App() {
         />
       ) : null}
 
-      {screen === "log" ? (
-        <LogView
-          foods={foods}
-          token={token}
-          onLogged={async () => {
-            setNotice("Meal logged.");
-            await refreshAppData();
-            navigate("today");
-          }}
-          onError={(error) => setNotice(messageFor(error))}
-        />
-      ) : null}
-
-      {screen === "goals" ? (
-        <GoalsView
-          goal={goal}
-          token={token}
-          onSaved={(nextGoal) => {
-            setGoal(nextGoal);
-            setNotice("Goals updated.");
-          }}
-          onError={(error) => setNotice(messageFor(error))}
-        />
-      ) : null}
-
       {screen === "health" ? (
         <HealthView
           token={token}
@@ -238,24 +208,18 @@ export default function App() {
         />
       ) : null}
 
-      {screen === "scan" ? (
-        <ReviewView
-          token={token}
-          drafts={drafts}
+      {screen === "add" ? (
+        <AddSheet
           aiStatus={aiStatus}
+          drafts={drafts}
+          foods={foods}
           households={households}
-          onChanged={async (message) => {
-            setNotice(message);
-            await refreshAppData();
-          }}
-          onError={(error) => setNotice(messageFor(error))}
-        />
-      ) : null}
-
-      {screen === "household" ? (
-        <HouseholdView
           token={token}
-          households={households}
+          onLogged={async () => {
+            setNotice("Meal logged.");
+            await refreshAppData();
+            navigate("today");
+          }}
           onChanged={async (message) => {
             setNotice(message);
             await refreshAppData();
@@ -264,11 +228,23 @@ export default function App() {
         />
       ) : null}
 
-      {screen === "admin" ? (
-        <AdminView
-          user={user}
+      {screen === "settings" ? (
+        <SettingsPage
           adminSettings={adminSettings}
           federation={federation}
+          goal={goal}
+          households={households}
+          token={token}
+          user={user}
+          onChanged={async (message) => {
+            setNotice(message);
+            await refreshAppData();
+          }}
+          onError={(error) => setNotice(messageFor(error))}
+          onGoalSaved={(nextGoal) => {
+            setGoal(nextGoal);
+            setNotice("Goals updated.");
+          }}
         />
       ) : null}
     </AppLayout>

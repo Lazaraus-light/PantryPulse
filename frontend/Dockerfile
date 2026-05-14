@@ -11,7 +11,15 @@ COPY src ./src
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV NGINX_SERVER_NAME=_
+ENV NGINX_HTTPS_REDIRECT_PORT=3443
+RUN apk add --no-cache --virtual .cert-deps openssl \
+  && mkdir -p /etc/nginx/certs \
+  && openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
+    -keyout /etc/nginx/certs/privkey.pem \
+    -out /etc/nginx/certs/fullchain.pem \
+    -subj "/CN=localhost" \
+  && apk del .cert-deps
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/dist /usr/share/nginx/html
-EXPOSE 80
-
+EXPOSE 80 443

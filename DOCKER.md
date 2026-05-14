@@ -4,7 +4,7 @@
 
 - `postgres`: PostgreSQL 16 with persistent volume `postgres_data`
 - `backend`: Rust/Axum API, SQLx migrations, OpenAPI JSON
-- `frontend`: Nginx-served React build with `/api` proxy
+- `frontend`: HTTPS Nginx-served React build with HTTP redirect and `/api` proxy
 
 ## Environment
 
@@ -23,6 +23,8 @@ Important values:
 - `AI_ASSIST_ENABLED`
 - `AI_PROVIDER_MODE`
 - `AI_PROVIDER_ENDPOINT`
+- `NGINX_SERVER_NAME`
+- `NGINX_HTTPS_REDIRECT_PORT`
 
 The Compose default `DATA_ENCRYPTION_KEY` is development-only. Production mode rejects it; generate a real key with `openssl rand -base64 32` and keep it backed up outside the repository.
 
@@ -39,6 +41,8 @@ docker compose build
 ```sh
 docker compose up
 ```
+
+The frontend is available at `https://localhost:3443`; `http://localhost:3000` redirects to HTTPS. The image includes a self-signed localhost certificate for development. Mount a real certificate at `/etc/nginx/certs/fullchain.pem` and `/etc/nginx/certs/privkey.pem` for production.
 
 ## Logs
 

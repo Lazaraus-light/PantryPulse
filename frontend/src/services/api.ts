@@ -2,6 +2,7 @@ import type {
   AdminSettings,
   AiStatus,
   AuthResponse,
+  BarcodeLookupResponse,
   ConfirmDraftResponse,
   DailyHealthResponse,
   DailyMealsResponse,
@@ -87,6 +88,14 @@ export const api = {
   me: (token: string) => request<User>("/auth/me", {}, token),
   listFoods: (token: string, q = "") =>
     request<Food[]>(`/foods?q=${encodeURIComponent(q)}`, {}, token),
+  findFoodByBarcode: (token: string, barcode: string) =>
+    request<Food>(`/foods/barcode/${encodeURIComponent(barcode)}`, {}, token),
+  lookupBarcode: (token: string, barcode: string) =>
+    request<BarcodeLookupResponse>(
+      `/foods/barcode/${encodeURIComponent(barcode)}/lookup`,
+      {},
+      token
+    ),
   createFood: (token: string, payload: JsonBody) =>
     request<Food>("/foods", {
       method: "POST",
@@ -96,6 +105,11 @@ export const api = {
     request<Food>(`/foods/${foodId}/share`, {
       method: "PATCH",
       body: body(payload)
+    }, token),
+  setFoodFavorite: (token: string, foodId: string, favorite: boolean) =>
+    request<Food>(`/foods/${foodId}/favorite`, {
+      method: "PATCH",
+      body: body({ favorite })
     }, token),
   createMealLog: (token: string, payload: JsonBody) =>
     request<MealLog>("/meals", {

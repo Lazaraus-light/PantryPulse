@@ -18,6 +18,7 @@
 - Replace and securely back up `DATA_ENCRYPTION_KEY`.
 - Replace default database credentials.
 - Use TLS in production.
+- Replace the frontend container's local self-signed fallback certificate with a real certificate before exposing it publicly.
 - Restrict database access to trusted services.
 - Keep `.env` private.
 

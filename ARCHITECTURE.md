@@ -7,23 +7,26 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
 - First-user setup and login
+- Simplified Today/Health/+/Settings mobile navigation
 - Daily macro dashboard
-- Fast food and meal logging
+- Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, and manual entry
 - Goal editing
 - Health provider status, mock sync, and manual sample import
-- OCR/AI food-entry draft review
+- OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
 - Admin/privacy status views
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
+Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the existing goals API, so changing calories automatically scales protein, carb, and fat targets.
+
 Frontend code is now organized by app layer:
 
 - `layouts`: authenticated app shell and navigation
-- `pages`: route-level view components
+- `pages`: top-level route wrappers and compatibility exports
 - `components`: reusable UI primitives
 - `contexts`: cross-cutting React providers such as themes
 - `routes`: route registry and hash-route helpers
-- `features`: feature ownership folders for future extraction
+- `features`: feature-owned screens and subcomponents
 - `hooks`, `themes`, and `utils`: shared behavior and formatting
 
 ## Backend
@@ -42,6 +45,7 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/admin`: runtime settings and audit log
 - `api/federation`: federation status guardrails
 - `health/providers`: adapter interface for future wearable integrations
+- `ocr`: provider abstraction for local Tesseract, future AI-enhanced OCR, and future cloud OCR adapters
 
 ## Data Model
 
@@ -49,6 +53,7 @@ Core tables:
 
 - `users`
 - `foods`
+- `food_favorites`
 - `meal_logs`
 - `goals`
 - `admin_settings`
@@ -86,6 +91,8 @@ Native mobile stores require a trusted bridge or export flow. The backend does n
 
 The Phase 3 implementation provides the review pipeline and draft storage. It includes a deterministic local parser for OCR/plain text and a gated AI draft endpoint. External OCR workers, cloud AI providers, and local model runners are adapter work that can feed the same encrypted draft table.
 
+The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically.
+
 ## Household Collaboration
 
 The Phase 4 implementation keeps personal logs private and adds explicit household content streams. Shared meals and recipes are separate from personal meal logs. Challenges use encrypted check-ins so household members opt into the metric values they share.
@@ -93,6 +100,8 @@ The Phase 4 implementation keeps personal logs private and adds explicit househo
 ## Privacy Defaults
 
 Food entries are created with `visibility='local'`. Federation status is exposed as configuration metadata only; private logs, exact weight, notes, and tokens are never shared automatically.
+
+Food favorites are explicit per-user pointers to accessible food records. They are not embedded in food payload ciphertext because favorites are user-specific and can apply to shared household or instance foods.
 
 ## OpenAPI
 

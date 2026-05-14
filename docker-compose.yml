@@ -48,11 +48,15 @@ services:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api
+    environment:
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-_}
+      NGINX_HTTPS_REDIRECT_PORT: ${NGINX_HTTPS_REDIRECT_PORT:-3443}
     restart: unless-stopped
     depends_on:
       - backend
     ports:
       - "3000:80"
+      - "3443:443"
 
 volumes:
   postgres_data:

@@ -3,6 +3,7 @@
 Feature folders provide the target ownership boundaries for PantryPulse UI work:
 
 - `auth`
+- `add`
 - `foods`
 - `meals`
 - `macros`
@@ -16,4 +17,4 @@ Feature folders provide the target ownership boundaries for PantryPulse UI work:
 - `ocr`
 - `ai`
 
-Shared app defaults currently live in `features/app`. Future feature work should move page-specific state and components into the matching folder instead of growing `App.tsx`.
+Shared app defaults currently live in `features/app`. The unified add flow lives in `features/add`, reusable nutrition review/OCR components live in `features/ocr`, and active Goals, Health, Household, and Admin screens now live in their feature folders. Future feature work should keep page-specific state and components in the matching folder instead of growing `App.tsx` or `pages`.

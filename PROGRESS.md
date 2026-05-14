@@ -286,27 +286,31 @@
 - Added CSS variable theme tokens for light, dark, and OLED dark modes.
 - Added lightweight hash-based route synchronization for the existing app screens.
 - Added feature folder scaffolding matching the updated blueprint boundaries.
+- Split live page views into focused page/feature modules.
 
 ### Remaining
 
-- Continue moving page-specific state into individual feature folders.
+- Continue moving deeper subcomponents out of larger feature views as they grow.
 - Add route-level code splitting when the app grows beyond the current prototype.
-- Add real barcode scanning and Open Food Facts lookup.
+- Expand barcode scanning/Open Food Facts coverage with tests and richer import metadata.
 - Add import/export, privacy dashboard, and session/device management.
 
 ### Refactors
 
 - `frontend/src/App.tsx` now owns app-level state and screen orchestration only.
-- `frontend/src/pages/AppPages.tsx` contains current route-level views.
+- `frontend/src/pages/AppPages.tsx` is now a compatibility re-export only.
+- `frontend/src/pages/AuthPage.tsx` owns authentication UI.
+- `frontend/src/pages/TodayPage.tsx` owns the daily dashboard.
+- `frontend/src/features/goals/GoalsView.tsx`, `features/health/HealthView.tsx`, `features/households/HouseholdView.tsx`, and `features/admin/AdminView.tsx` own their feature views.
 - `frontend/src/layouts/AppLayout.tsx` owns the authenticated shell, status strip, theme selector, and bottom navigation.
 - `frontend/src/contexts/ThemeContext.tsx` owns theme preference persistence and applied theme state.
 - `frontend/src/routes/routes.tsx` owns screen definitions and hash route parsing.
 
 ### Technical Debt
 
-- Page views are grouped in a single `AppPages.tsx` file; split into one file per page as the next cleanup.
+- `HouseholdView` is still large because shared meals, recipes, and challenges are implemented together; split it into subcomponents when editing those workflows next.
 - The router is intentionally lightweight hash routing; `react-router-dom` can replace it when dependency expansion is approved.
-- Feature folders are scaffolded, but most feature logic still needs to migrate from `pages/AppPages.tsx`.
+- Legacy Log and Scan page components were removed after the unified add flow replaced them.
 
 ### API Changes
 
@@ -323,3 +327,55 @@
 ### Verification
 
 - `npm run build` succeeds for the frontend.
+
+## Continuation Plan V2 Navigation And Unified Add
+
+### Completed
+
+- Replaced the bottom navigation model with `Today`, `Health`, `+`, and `Settings`.
+- Added an emphasized circular `+` navigation action for the unified intake flow.
+- Added a unified quick-add surface covering search, recent foods, favorites placeholder, barcode scan, nutrition scan, quick log, and manual entry.
+- Added `@zxing/browser` barcode scanning from the device camera.
+- Added `tesseract.js` browser OCR so nutrition label scanning works without AI.
+- Kept OCR results as review drafts; extracted OCR text is never auto-saved as a food.
+- Added a backend barcode lookup endpoint that checks encrypted local/user-accessible foods before returning an Open Food Facts import draft.
+- Added a backend OCR provider abstraction for local Tesseract, future AI enhancement, and future cloud OCR.
+- Moved Goals, Household, and Admin behind the Settings screen.
+- Split `AppPages.tsx` into focused page and feature modules; the old file now only re-exports active views.
+- Removed obsolete pre-v2 Log and Scan page implementations.
+- Added scanner reliability handling for unsupported cameras, denied permissions, camera-in-use errors, duplicate barcode debounce, in-flight lookup protection, stale result clearing, and clear not-found fallbacks into manual entry or nutrition scan.
+- Added per-user favorite foods with `food_favorites`, `PATCH /api/foods/{food_id}/favorite`, `is_favorite` food responses, and quick-add favorite toggles.
+- Changed macro targets to use frontend calorie percentages for protein, carbs, and fat, with grams derived from target calories for the existing backend API.
+- Added backend unit tests for Open Food Facts barcode import draft mapping.
+- Added frontend Vitest coverage for macro percentage conversion and GoalsView calorie-scaled save payloads.
+- Updated frontend nginx to serve HTTPS, redirect HTTP to HTTPS, and provide a development self-signed fallback certificate that can be replaced by mounted production certificates.
+
+### Remaining
+
+- Add Playwright/mobile-device scanner flow coverage with mocked camera and barcode results.
+- Add tests for favorite permissions and shared/instance favorite behavior.
+- Expand frontend validation coverage beyond macro conversion into full form error-state coverage.
+- Add field-level OCR confidence/provenance when the OCR provider abstraction is wired to backend image processing.
+- Add scanner error-state tests and backend tests for barcode lookup/Open Food Facts mapping.
+- Add household invitations and member management.
+
+### API Changes
+
+- Added `GET /api/foods/barcode/{barcode}/lookup`.
+- Added `PATCH /api/foods/{food_id}/favorite`.
+
+### Dependency Changes
+
+- Added `@zxing/browser`.
+- Added `tesseract.js`.
+
+### Verification
+
+- `npm run build` succeeds for the frontend.
+- `npm run test` passes for frontend macro conversion and GoalsView coverage.
+- `npm audit --audit-level=high` reports zero vulnerabilities after adding frontend test dependencies.
+- `npm install @zxing/browser tesseract.js` completed with zero npm vulnerabilities.
+- `docker compose build frontend` succeeds with HTTPS nginx configuration.
+- `docker run ... pantrypulse-frontend nginx -t` succeeds when the Compose `backend` hostname is mapped.
+- `docker compose build backend` succeeds using `rust:1.88-bookworm`.
+- `docker run ... cargo test` passes for backend unit tests.

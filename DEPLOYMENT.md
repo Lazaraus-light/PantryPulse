@@ -9,7 +9,8 @@ PantryPulse is designed to run as a self-hosted Docker Compose stack. The initia
 - Replace the default PostgreSQL password.
 - Set `APP_MODE=production`.
 - Keep `FEDERATION_ENABLED=false` unless federation is explicitly configured.
-- Put the frontend behind a TLS reverse proxy.
+- Use TLS for the frontend, either with the built-in nginx HTTPS listener or an external TLS reverse proxy.
+- Replace the frontend container's local self-signed fallback certificate with a real certificate.
 - Back up the PostgreSQL volume.
 - Keep `.env` out of source control.
 - Keep `AI_ASSIST_ENABLED=false` unless an approved local or custom provider is configured.
@@ -29,11 +30,25 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-The frontend listens on port `3000`, and the backend listens on port `8080`.
+The frontend listens on HTTPS port `3443`; HTTP port `3000` redirects to HTTPS. The backend listens on port `8080`.
 
-## Reverse Proxy
+## TLS And Reverse Proxy
 
-Terminate TLS at your proxy and forward traffic to `frontend:80` or host port `3000`. The frontend container proxies `/api/*` to the backend service.
+The frontend nginx image generates a self-signed localhost certificate for local testing. For production, mount a real certificate over:
+
+```text
+/etc/nginx/certs/fullchain.pem
+/etc/nginx/certs/privkey.pem
+```
+
+Set these environment values for public deployments:
+
+```sh
+NGINX_SERVER_NAME=pantrypulse.example.com
+NGINX_HTTPS_REDIRECT_PORT=443
+```
+
+If you terminate TLS at an external reverse proxy instead, forward HTTPS traffic to `frontend:443` or host port `3443`. The frontend container proxies `/api/*` to the backend service.
 
 ## Raspberry Pi Notes
 

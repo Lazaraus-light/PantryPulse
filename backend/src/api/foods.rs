@@ -4,6 +4,7 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
+use reqwest::header::USER_AGENT;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -17,7 +18,9 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_foods).post(create_food))
+        .route("/barcode/:barcode/lookup", get(lookup_barcode))
         .route("/barcode/:barcode", get(find_by_barcode))
+        .route("/:food_id/favorite", patch(set_favorite))
         .route("/:food_id/share", patch(share_food))
 }
 
@@ -49,6 +52,20 @@ pub struct ShareFoodRequest {
     pub household_id: Option<Uuid>,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub struct FavoriteFoodRequest {
+    pub favorite: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BarcodeLookupResponse {
+    pub barcode: String,
+    pub source: String,
+    pub food: Option<FoodDto>,
+    pub draft: Option<CreateFoodRequest>,
+    pub message: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FoodDto {
     pub id: Uuid,
@@ -67,6 +84,7 @@ pub struct FoodDto {
     pub sodium_mg: f64,
     pub source: String,
     pub visibility: String,
+    pub is_favorite: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -94,6 +112,7 @@ struct EncryptedFoodRecord {
     food_ciphertext: Vec<u8>,
     source: String,
     visibility: String,
+    is_favorite: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
@@ -120,6 +139,7 @@ impl EncryptedFoodRecord {
             sodium_mg: private.sodium_mg,
             source: self.source,
             visibility: self.visibility,
+            is_favorite: self.is_favorite,
             created_at: self.created_at,
             updated_at: self.updated_at,
         })
@@ -144,17 +164,28 @@ pub async fn list_foods(
 
     let rows = sqlx::query_as::<_, EncryptedFoodRecord>(
         r#"
-        SELECT id, household_id, food_ciphertext, source, visibility, created_at, updated_at
-        FROM foods
-        WHERE owner_user_id = $1
-            OR visibility = 'instance'
+        SELECT
+            f.id,
+            f.household_id,
+            f.food_ciphertext,
+            f.source,
+            f.visibility,
+            EXISTS (
+                SELECT 1 FROM food_favorites fav
+                WHERE fav.user_id = $1 AND fav.food_id = f.id
+            ) AS is_favorite,
+            f.created_at,
+            f.updated_at
+        FROM foods f
+        WHERE f.owner_user_id = $1
+            OR f.visibility = 'instance'
             OR (
-                visibility = 'household'
-                AND household_id IN (
+                f.visibility = 'household'
+                AND f.household_id IN (
                     SELECT household_id FROM household_members WHERE user_id = $1
                 )
             )
-        ORDER BY updated_at DESC
+        ORDER BY f.updated_at DESC
         LIMIT $2
         "#,
     )
@@ -251,7 +282,7 @@ pub async fn create_food_for_user(
             source, visibility, created_by
         )
         VALUES ($1, $2, $3, $4, $5, 'user', $6, $2)
-        RETURNING id, household_id, food_ciphertext, source, visibility, created_at, updated_at
+        RETURNING id, household_id, food_ciphertext, source, visibility, false AS is_favorite, created_at, updated_at
         "#,
     )
     .bind(Uuid::new_v4())
@@ -279,34 +310,267 @@ pub async fn find_by_barcode(
     auth: AuthenticatedUser,
     Path(barcode): Path<String>,
 ) -> Result<Json<FoodDto>, AppError> {
+    let food = find_accessible_food_by_barcode(&state, auth.user.id, &barcode)
+        .await?
+        .ok_or_else(|| AppError::not_found("barcode was not found locally"))?;
+
+    Ok(Json(food))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/foods/barcode/{barcode}/lookup",
+    tag = "foods",
+    responses((status = 200, body = BarcodeLookupResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn lookup_barcode(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(barcode): Path<String>,
+) -> Result<Json<BarcodeLookupResponse>, AppError> {
+    let barcode = barcode.trim().to_string();
+    if barcode.is_empty() {
+        return Err(AppError::bad_request("barcode is required"));
+    }
+
+    if let Some(food) = find_accessible_food_by_barcode(&state, auth.user.id, &barcode).await? {
+        return Ok(Json(BarcodeLookupResponse {
+            barcode,
+            source: "local".to_string(),
+            food: Some(food),
+            draft: None,
+            message: "Found in local PantryPulse foods.".to_string(),
+        }));
+    }
+
+    match lookup_open_food_facts(&barcode).await {
+        Ok(Some(draft)) => Ok(Json(BarcodeLookupResponse {
+            barcode,
+            source: "open_food_facts".to_string(),
+            food: None,
+            draft: Some(draft),
+            message: "Found in Open Food Facts. Review before saving.".to_string(),
+        })),
+        Ok(None) => Ok(Json(BarcodeLookupResponse {
+            barcode,
+            source: "not_found".to_string(),
+            food: None,
+            draft: None,
+            message: "Barcode was not found locally or in Open Food Facts.".to_string(),
+        })),
+        Err(error) => {
+            tracing::warn!(?error, "Open Food Facts lookup failed");
+            Ok(Json(BarcodeLookupResponse {
+                barcode,
+                source: "not_found".to_string(),
+                food: None,
+                draft: None,
+                message: "Local lookup missed and Open Food Facts was unavailable.".to_string(),
+            }))
+        }
+    }
+}
+
+async fn find_accessible_food_by_barcode(
+    state: &AppState,
+    user_id: Uuid,
+    barcode: &str,
+) -> Result<Option<FoodDto>, AppError> {
     let barcode_blind_index = state.crypto.blind_index("foods.barcode.v1", &barcode)?;
     let food = sqlx::query_as::<_, EncryptedFoodRecord>(
         r#"
-        SELECT id, household_id, food_ciphertext, source, visibility, created_at, updated_at
-        FROM foods
-        WHERE barcode_blind_index = $1
+        SELECT
+            f.id,
+            f.household_id,
+            f.food_ciphertext,
+            f.source,
+            f.visibility,
+            EXISTS (
+                SELECT 1 FROM food_favorites fav
+                WHERE fav.user_id = $2 AND fav.food_id = f.id
+            ) AS is_favorite,
+            f.created_at,
+            f.updated_at
+        FROM foods f
+        WHERE f.barcode_blind_index = $1
             AND (
-                owner_user_id = $2
-                OR visibility = 'instance'
+                f.owner_user_id = $2
+                OR f.visibility = 'instance'
                 OR (
-                    visibility = 'household'
-                    AND household_id IN (
+                    f.visibility = 'household'
+                    AND f.household_id IN (
                         SELECT household_id FROM household_members WHERE user_id = $2
                     )
                 )
             )
-        ORDER BY updated_at DESC
+        ORDER BY f.updated_at DESC
         LIMIT 1
         "#,
     )
     .bind(barcode_blind_index)
-    .bind(auth.user.id)
+    .bind(user_id)
     .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("barcode was not found locally"))?
-    .decrypt(&state)?;
+    .await?;
 
-    Ok(Json(food))
+    food.map(|row| row.decrypt(state)).transpose()
+}
+
+async fn lookup_open_food_facts(
+    barcode: &str,
+) -> Result<Option<CreateFoodRequest>, reqwest::Error> {
+    let fields = [
+        "product_name",
+        "brands",
+        "serving_quantity",
+        "serving_size",
+        "nutriments",
+    ]
+    .join(",");
+    let url = format!(
+        "https://world.openfoodfacts.org/api/v2/product/{barcode}.json?fields={fields}"
+    );
+
+    let response = reqwest::Client::new()
+        .get(url)
+        .header(USER_AGENT, "PantryPulse/0.1 self-hosted barcode lookup")
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<OpenFoodFactsResponse>()
+        .await?;
+
+    Ok(open_food_facts_draft(barcode, response))
+}
+
+fn open_food_facts_draft(
+    barcode: &str,
+    response: OpenFoodFactsResponse,
+) -> Option<CreateFoodRequest> {
+    let product = response.product.filter(|_| response.status == Some(1))?;
+    let (serving_size_amount, serving_size_unit) = product.serving();
+    let nutriments = product.nutriments.unwrap_or_default();
+
+    Some(CreateFoodRequest {
+        barcode: Some(barcode.to_string()),
+        name: product
+            .product_name
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| format!("Barcode {barcode}")),
+        brand: product.brands.filter(|value| !value.trim().is_empty()),
+        serving_size_amount,
+        serving_size_unit,
+        calories_per_serving: nutriments
+            .energy_kcal_serving
+            .or(nutriments.energy_kcal_100g)
+            .unwrap_or(0.0),
+        protein_g: nutriments.proteins_serving.or(nutriments.proteins_100g).unwrap_or(0.0),
+        carbs_g: nutriments
+            .carbohydrates_serving
+            .or(nutriments.carbohydrates_100g)
+            .unwrap_or(0.0),
+        fat_g: nutriments.fat_serving.or(nutriments.fat_100g).unwrap_or(0.0),
+        fiber_g: Some(nutriments.fiber_serving.or(nutriments.fiber_100g).unwrap_or(0.0)),
+        sugar_g: Some(nutriments.sugars_serving.or(nutriments.sugars_100g).unwrap_or(0.0)),
+        sodium_mg: Some(nutriments.sodium_mg()),
+    })
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenFoodFactsResponse {
+    status: Option<u8>,
+    product: Option<OpenFoodFactsProduct>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenFoodFactsProduct {
+    product_name: Option<String>,
+    brands: Option<String>,
+    serving_quantity: Option<f64>,
+    serving_size: Option<String>,
+    nutriments: Option<OpenFoodFactsNutriments>,
+}
+
+impl OpenFoodFactsProduct {
+    fn serving(&self) -> (f64, String) {
+        if let Some(quantity) = self.serving_quantity.filter(|value| *value > 0.0) {
+            return (quantity, serving_unit(self.serving_size.as_deref()).unwrap_or("g".to_string()));
+        }
+
+        self.serving_size
+            .as_deref()
+            .and_then(parse_amount_and_unit)
+            .unwrap_or((1.0, "serving".to_string()))
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct OpenFoodFactsNutriments {
+    #[serde(rename = "energy-kcal_serving")]
+    energy_kcal_serving: Option<f64>,
+    #[serde(rename = "energy-kcal_100g")]
+    energy_kcal_100g: Option<f64>,
+    proteins_serving: Option<f64>,
+    proteins_100g: Option<f64>,
+    carbohydrates_serving: Option<f64>,
+    carbohydrates_100g: Option<f64>,
+    fat_serving: Option<f64>,
+    fat_100g: Option<f64>,
+    fiber_serving: Option<f64>,
+    fiber_100g: Option<f64>,
+    sugars_serving: Option<f64>,
+    sugars_100g: Option<f64>,
+    sodium_serving: Option<f64>,
+    sodium_100g: Option<f64>,
+    salt_serving: Option<f64>,
+    salt_100g: Option<f64>,
+}
+
+impl OpenFoodFactsNutriments {
+    fn sodium_mg(&self) -> f64 {
+        self.sodium_serving
+            .or(self.sodium_100g)
+            .map(|grams| grams * 1000.0)
+            .or_else(|| {
+                self.salt_serving
+                    .or(self.salt_100g)
+                    .map(|grams| grams * 393.4)
+            })
+            .unwrap_or(0.0)
+    }
+}
+
+fn parse_amount_and_unit(value: &str) -> Option<(f64, String)> {
+    let amount = first_number(value)?;
+    let unit = serving_unit(Some(value)).unwrap_or_else(|| "serving".to_string());
+    Some((amount, unit))
+}
+
+fn serving_unit(value: Option<&str>) -> Option<String> {
+    let value = value?;
+    value
+        .split_whitespace()
+        .find(|part| part.chars().any(|ch| ch.is_ascii_alphabetic()))
+        .map(|unit| unit.trim_matches(|ch: char| !ch.is_ascii_alphabetic()))
+        .filter(|unit| !unit.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn first_number(input: &str) -> Option<f64> {
+    let mut number = String::new();
+    let mut seen_digit = false;
+    for ch in input.chars() {
+        if ch.is_ascii_digit() || (ch == '.' && seen_digit) {
+            number.push(ch);
+            if ch.is_ascii_digit() {
+                seen_digit = true;
+            }
+        } else if seen_digit {
+            break;
+        }
+    }
+
+    number.parse::<f64>().ok()
 }
 
 pub async fn accessible_food(
@@ -316,14 +580,25 @@ pub async fn accessible_food(
 ) -> Result<FoodDto, AppError> {
     sqlx::query_as::<_, EncryptedFoodRecord>(
         r#"
-        SELECT id, household_id, food_ciphertext, source, visibility, created_at, updated_at
-        FROM foods
-        WHERE id = $1 AND (
-            owner_user_id = $2
-            OR visibility = 'instance'
+        SELECT
+            f.id,
+            f.household_id,
+            f.food_ciphertext,
+            f.source,
+            f.visibility,
+            EXISTS (
+                SELECT 1 FROM food_favorites fav
+                WHERE fav.user_id = $2 AND fav.food_id = f.id
+            ) AS is_favorite,
+            f.created_at,
+            f.updated_at
+        FROM foods f
+        WHERE f.id = $1 AND (
+            f.owner_user_id = $2
+            OR f.visibility = 'instance'
             OR (
-                visibility = 'household'
-                AND household_id IN (
+                f.visibility = 'household'
+                AND f.household_id IN (
                     SELECT household_id FROM household_members WHERE user_id = $2
                 )
             )
@@ -336,6 +611,50 @@ pub async fn accessible_food(
     .await?
     .ok_or_else(|| AppError::not_found("food was not found"))?
     .decrypt(state)
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/foods/{food_id}/favorite",
+    tag = "foods",
+    request_body = FavoriteFoodRequest,
+    responses((status = 200, body = FoodDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn set_favorite(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(food_id): Path<Uuid>,
+    Json(payload): Json<FavoriteFoodRequest>,
+) -> Result<Json<FoodDto>, AppError> {
+    accessible_food(&state, auth.user.id, food_id).await?;
+
+    if payload.favorite {
+        sqlx::query(
+            r#"
+            INSERT INTO food_favorites (user_id, food_id)
+            VALUES ($1, $2)
+            ON CONFLICT (user_id, food_id) DO NOTHING
+            "#,
+        )
+        .bind(auth.user.id)
+        .bind(food_id)
+        .execute(&state.pool)
+        .await?;
+    } else {
+        sqlx::query(
+            r#"
+            DELETE FROM food_favorites
+            WHERE user_id = $1 AND food_id = $2
+            "#,
+        )
+        .bind(auth.user.id)
+        .bind(food_id)
+        .execute(&state.pool)
+        .await?;
+    }
+
+    Ok(Json(accessible_food(&state, auth.user.id, food_id).await?))
 }
 
 #[utoipa::path(
@@ -370,7 +689,18 @@ pub async fn share_food(
         UPDATE foods
         SET visibility = $1, household_id = $2, updated_at = now()
         WHERE id = $3 AND owner_user_id = $4
-        RETURNING id, household_id, food_ciphertext, source, visibility, created_at, updated_at
+        RETURNING
+            id,
+            household_id,
+            food_ciphertext,
+            source,
+            visibility,
+            EXISTS (
+                SELECT 1 FROM food_favorites fav
+                WHERE fav.user_id = $4 AND fav.food_id = id
+            ) AS is_favorite,
+            created_at,
+            updated_at
         "#,
     )
     .bind(&visibility)
@@ -469,5 +799,110 @@ async fn ensure_household_member(
         Ok(())
     } else {
         Err(AppError::forbidden("household membership is required"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_open_food_facts_serving_nutrition_to_import_draft() {
+        let draft = open_food_facts_draft(
+            "1234567890123",
+            OpenFoodFactsResponse {
+                status: Some(1),
+                product: Some(OpenFoodFactsProduct {
+                    product_name: Some("Greek yogurt".to_string()),
+                    brands: Some("Local Dairy".to_string()),
+                    serving_quantity: Some(170.0),
+                    serving_size: Some("170 g".to_string()),
+                    nutriments: Some(OpenFoodFactsNutriments {
+                        energy_kcal_serving: Some(120.0),
+                        proteins_serving: Some(18.0),
+                        carbohydrates_serving: Some(7.0),
+                        fat_serving: Some(2.0),
+                        fiber_serving: Some(0.0),
+                        sugars_serving: Some(6.0),
+                        sodium_serving: Some(0.08),
+                        ..Default::default()
+                    }),
+                }),
+            },
+        )
+        .expect("draft should be created");
+
+        assert_eq!(draft.barcode.as_deref(), Some("1234567890123"));
+        assert_eq!(draft.name, "Greek yogurt");
+        assert_eq!(draft.brand.as_deref(), Some("Local Dairy"));
+        assert_eq!(draft.serving_size_amount, 170.0);
+        assert_eq!(draft.serving_size_unit, "g");
+        assert_eq!(draft.calories_per_serving, 120.0);
+        assert_eq!(draft.protein_g, 18.0);
+        assert_eq!(draft.carbs_g, 7.0);
+        assert_eq!(draft.fat_g, 2.0);
+        assert_eq!(draft.sodium_mg, Some(80.0));
+    }
+
+    #[test]
+    fn maps_open_food_facts_100g_values_when_serving_values_are_missing() {
+        let draft = open_food_facts_draft(
+            "555",
+            OpenFoodFactsResponse {
+                status: Some(1),
+                product: Some(OpenFoodFactsProduct {
+                    product_name: Some("Oats".to_string()),
+                    brands: None,
+                    serving_quantity: None,
+                    serving_size: Some("50 g".to_string()),
+                    nutriments: Some(OpenFoodFactsNutriments {
+                        energy_kcal_100g: Some(380.0),
+                        proteins_100g: Some(13.0),
+                        carbohydrates_100g: Some(67.0),
+                        fat_100g: Some(7.0),
+                        fiber_100g: Some(10.0),
+                        sugars_100g: Some(1.0),
+                        salt_100g: Some(1.0),
+                        ..Default::default()
+                    }),
+                }),
+            },
+        )
+        .expect("draft should be created");
+
+        assert_eq!(draft.serving_size_amount, 50.0);
+        assert_eq!(draft.serving_size_unit, "g");
+        assert_eq!(draft.calories_per_serving, 380.0);
+        assert_eq!(draft.protein_g, 13.0);
+        assert_eq!(draft.carbs_g, 67.0);
+        assert_eq!(draft.fat_g, 7.0);
+        assert_eq!(draft.fiber_g, Some(10.0));
+        assert_eq!(draft.sugar_g, Some(1.0));
+        assert_eq!(draft.sodium_mg, Some(393.4));
+    }
+
+    #[test]
+    fn ignores_unsuccessful_open_food_facts_response() {
+        let draft = open_food_facts_draft(
+            "404",
+            OpenFoodFactsResponse {
+                status: Some(0),
+                product: Some(OpenFoodFactsProduct {
+                    product_name: Some("Unknown".to_string()),
+                    brands: None,
+                    serving_quantity: None,
+                    serving_size: None,
+                    nutriments: None,
+                }),
+            },
+        );
+
+        assert!(draft.is_none());
+    }
+
+    #[test]
+    fn parses_open_food_facts_serving_amount_and_unit() {
+        assert_eq!(parse_amount_and_unit("2 slices"), Some((2.0, "slices".to_string())));
+        assert_eq!(parse_amount_and_unit("330 ml"), Some((330.0, "ml".to_string())));
     }
 }

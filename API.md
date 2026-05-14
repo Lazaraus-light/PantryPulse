@@ -45,9 +45,15 @@ Direct backend sync is currently available for the `mock` provider. Health Conne
 - `GET /api/foods?q=term`
 - `POST /api/foods`
 - `GET /api/foods/barcode/{barcode}`
+- `GET /api/foods/barcode/{barcode}/lookup`
+- `PATCH /api/foods/{food_id}/favorite`
 - `PATCH /api/foods/{food_id}/share`
 
 Foods are local to the creating user unless explicitly shared with a household or promoted instance-wide by an admin.
+
+Barcode lookup checks encrypted local/user-accessible foods first. If no local match exists, it returns an Open Food Facts import draft when available. External lookup results are not auto-saved; the frontend must show the draft for review before creating a local food.
+
+Favorites are stored per user in `food_favorites`, so a user can pin their own foods as well as household or instance foods they can access. Favoriting does not change food visibility or encrypted food payloads.
 
 ## Meals
 
@@ -61,6 +67,8 @@ Meal logs snapshot macro values at logging time so later food edits do not rewri
 
 - `GET /api/goals/current`
 - `PUT /api/goals/current`
+
+The API currently stores macro targets as grams. The frontend presents protein, carbs, and fat as calorie percentages and converts them to grams when saving so targets scale with `target_calories`.
 
 ## Admin
 

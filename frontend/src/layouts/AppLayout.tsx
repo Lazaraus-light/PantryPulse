@@ -64,6 +64,7 @@ export function AppLayout({
         {appRoutes.map((route) => (
           <NavButton
             active={activeScreen === route.id}
+            emphasized={route.id === "add"}
             icon={route.icon}
             key={route.id}
             label={route.label}

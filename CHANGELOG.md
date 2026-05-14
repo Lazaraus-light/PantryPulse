@@ -2,6 +2,14 @@
 
 ## 0.1.0 - Phase 1 Foundation
 
+- Added simplified Today/Health/+/Settings navigation with a unified quick-add flow.
+- Changed macro target editing to protein/carbs/fat calorie percentages that scale from target calories.
+- Added per-user favorite foods with backend persistence and quick-add UI toggles.
+- Added backend unit tests for Open Food Facts barcode import mapping.
+- Added frontend macro conversion tests and GoalsView coverage for percentage-based macro targets.
+- Updated the frontend nginx container to serve HTTPS with HTTP redirect and a development self-signed fallback certificate.
+- Added browser barcode scanning, local-first barcode lookup, and Open Food Facts import drafts.
+- Added browser Tesseract OCR nutrition-label scanning that creates review drafts without AI.
 - Refactored the frontend into layout, page, route, context, component, feature, hook, theme, and utility layers with persistent light/dark/OLED/system themes.
 - Updated the backend Docker builder image to `rust:1.88-bookworm`.
 - Added Phase 4 household collaboration with encrypted shared meals, recipes, challenges, check-ins, analytics, and frontend Household workspace.

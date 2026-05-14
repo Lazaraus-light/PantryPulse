@@ -1,6 +1,6 @@
 # PantryPulse
 
-PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-user-admin registration, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, and mock sync. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated blueprint stabilization pass has also split the frontend into layout, page, route, context, component, feature, hook, utility, and theme layers with persistent light/dark/OLED/system themes.
+PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-user-admin registration, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, and mock sync. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated frontend now uses a simplified Today/Health/+/Settings navigation, calorie-percentage macro targets, a unified quick-add flow, persisted favorite foods, browser barcode scanning, local Tesseract OCR nutrition scanning, and persistent light/dark/OLED/system themes.
 
 ## Quick Start With Docker
 
@@ -22,7 +22,7 @@ PantryPulse is a privacy-first, self-hostable food logging and health tracking w
    docker compose up --build
    ```
 
-4. Open `http://localhost:3000`.
+4. Open `https://localhost:3443`.
 
 The first activated user becomes an admin. After that, registration follows `REGISTRATION_MODE` and `ALLOW_PUBLIC_REGISTRATION`.
 
@@ -32,7 +32,7 @@ The encryption migration intentionally refuses to run if plaintext rows already 
 
 ## Services
 
-- Frontend: `http://localhost:3000`
+- Frontend: `https://localhost:3443` (`http://localhost:3000` redirects to HTTPS)
 - Backend API: `http://localhost:8080/api`
 - OpenAPI JSON: `http://localhost:8080/api/docs/openapi.json`
 - PostgreSQL: internal Docker service `postgres`

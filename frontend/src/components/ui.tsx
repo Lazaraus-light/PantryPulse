@@ -20,17 +20,19 @@ export function MetricCard({
 }
 
 export function MacroRing({
+  detail,
   label,
-  value,
-  target,
   percent,
-  unit
+  target,
+  unit,
+  value
 }: {
+  detail?: string;
   label: string;
-  value: number;
-  target: number;
   percent: number;
-  unit: string;
+  target?: number;
+  unit?: string;
+  value?: number;
 }) {
   return (
     <article className="macro-card">
@@ -38,24 +40,26 @@ export function MacroRing({
         <span>{Math.round(percent)}%</span>
       </div>
       <h2>{label}</h2>
-      <p>{round(value)} / {round(target)} {unit}</p>
+      <p>{detail ?? `${round(value ?? 0)} / ${round(target ?? 0)} ${unit ?? ""}`}</p>
     </article>
   );
 }
 
 export function NavButton({
   active,
+  emphasized = false,
   icon,
   label,
   onClick
 }: {
   active: boolean;
+  emphasized?: boolean;
   icon: ReactNode;
   label: string;
   onClick: () => void;
 }) {
   return (
-    <button className={active ? "active" : ""} onClick={onClick} type="button">
+    <button className={`${active ? "active" : ""} ${emphasized ? "nav-add" : ""}`.trim()} onClick={onClick} type="button">
       {icon}
       <span>{label}</span>
     </button>
@@ -81,17 +85,30 @@ export function StatusPill({
 
 export function NumberField({
   label,
+  max,
+  min = 0,
+  step,
   value,
   onChange
 }: {
   label: string;
+  max?: number;
+  min?: number;
+  step?: number;
   value: number;
   onChange: (value: number) => void;
 }) {
   return (
     <label>
       {label}
-      <input value={value} onChange={(event) => onChange(Number(event.target.value))} type="number" min="0" />
+      <input
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+      />
     </label>
   );
 }
