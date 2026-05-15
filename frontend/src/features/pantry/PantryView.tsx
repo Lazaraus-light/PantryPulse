@@ -1,0 +1,299 @@
+import { Package, Plus, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { StatusPill } from "../../components/ui";
+import { api } from "../../services/api";
+import type { Food, Household, PantryItem } from "../../types";
+
+type PantryDraft = {
+  food_id: string;
+  name: string;
+  quantity: number;
+  quantity_unit: string;
+  storage_location: string;
+  low_stock_threshold: number;
+  expires_on: string;
+  visibility: "private" | "household";
+  household_id: string;
+  notes: string;
+};
+
+const emptyDraft: PantryDraft = {
+  food_id: "",
+  name: "",
+  quantity: 1,
+  quantity_unit: "",
+  storage_location: "",
+  low_stock_threshold: 0,
+  expires_on: "",
+  visibility: "private",
+  household_id: "",
+  notes: ""
+};
+
+export function PantryView({
+  foods,
+  households,
+  token,
+  onChanged,
+  onError
+}: {
+  foods: Food[];
+  households: Household[];
+  token: string;
+  onChanged: (message: string) => Promise<void>;
+  onError: (error: unknown) => void;
+}) {
+  const [items, setItems] = useState<PantryItem[]>([]);
+  const [draft, setDraft] = useState<PantryDraft>(emptyDraft);
+  const [loading, setLoading] = useState(false);
+
+  const lowStockItems = useMemo(() => items.filter((item) => item.is_low_stock), [items]);
+  const expiringItems = useMemo(
+    () => items.filter((item) => item.expires_on && daysUntil(item.expires_on) <= 7),
+    [items]
+  );
+
+  useEffect(() => {
+    void loadItems();
+  }, [token]);
+
+  async function loadItems() {
+    setLoading(true);
+    try {
+      setItems(await api.pantryItems(token));
+    } catch (error) {
+      onError(error);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createItem() {
+    const selectedFood = foods.find((food) => food.id === draft.food_id);
+    try {
+      const item = await api.createPantryItem(token, {
+        food_id: selectedFood?.id ?? null,
+        name: selectedFood?.name ?? draft.name,
+        quantity: draft.quantity,
+        quantity_unit: draft.quantity_unit || selectedFood?.serving_size_unit || null,
+        storage_location: draft.storage_location || null,
+        low_stock_threshold: draft.low_stock_threshold || null,
+        expires_on: draft.expires_on || null,
+        visibility: draft.visibility,
+        household_id: draft.visibility === "household" ? draft.household_id || null : null,
+        notes: draft.notes || null
+      });
+      setItems((current) => [item, ...current]);
+      setDraft(emptyDraft);
+      await onChanged("Pantry item added.");
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  async function updateItem(item: PantryItem, payload: Record<string, unknown>) {
+    try {
+      const updated = await api.updatePantryItem(token, item.id, payload);
+      setItems((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  async function deleteItem(itemId: string) {
+    try {
+      await api.deletePantryItem(token, itemId);
+      setItems((current) => current.filter((item) => item.id !== itemId));
+      await onChanged("Pantry item removed.");
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  return (
+    <section className="view-stack">
+      <section className="panel">
+        <div className="section-heading">
+          <h2>Pantry</h2>
+          <StatusPill label={loading ? "loading" : `${items.length} items`} tone="neutral" icon={<Package size={14} />} />
+        </div>
+        <div className="pantry-summary">
+          <StatusPill label={`${lowStockItems.length} low stock`} tone={lowStockItems.length ? "warn" : "good"} />
+          <StatusPill label={`${expiringItems.length} expiring soon`} tone={expiringItems.length ? "warn" : "good"} />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
+          <h2>Add item</h2>
+          <Plus size={20} />
+        </div>
+        <div className="form-grid">
+          <label>
+            Food
+            <select
+              value={draft.food_id}
+              onChange={(event) => {
+                const food = foods.find((entry) => entry.id === event.target.value);
+                setDraft({
+                  ...draft,
+                  food_id: event.target.value,
+                  name: food?.name ?? draft.name,
+                  quantity_unit: food?.serving_size_unit ?? draft.quantity_unit
+                });
+              }}
+            >
+              <option value="">Manual item</option>
+              {foods.map((food) => (
+                <option value={food.id} key={food.id}>{food.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Item name
+            <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          </label>
+          <div className="number-grid">
+            <label>
+              Quantity
+              <input type="number" min={0} value={draft.quantity} onChange={(event) => setDraft({ ...draft, quantity: Number(event.target.value) })} />
+            </label>
+            <label>
+              Unit
+              <input value={draft.quantity_unit} onChange={(event) => setDraft({ ...draft, quantity_unit: event.target.value })} />
+            </label>
+            <label>
+              Low stock
+              <input type="number" min={0} value={draft.low_stock_threshold} onChange={(event) => setDraft({ ...draft, low_stock_threshold: Number(event.target.value) })} />
+            </label>
+            <label>
+              Expires
+              <input type="date" value={draft.expires_on} onChange={(event) => setDraft({ ...draft, expires_on: event.target.value })} />
+            </label>
+          </div>
+          <div className="number-grid">
+            <label>
+              Location
+              <input value={draft.storage_location} onChange={(event) => setDraft({ ...draft, storage_location: event.target.value })} />
+            </label>
+            <label>
+              Visibility
+              <select value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value as PantryDraft["visibility"] })}>
+                <option value="private">Private</option>
+                <option value="household">Household</option>
+              </select>
+            </label>
+            <label>
+              Household
+              <select
+                value={draft.household_id}
+                onChange={(event) => setDraft({ ...draft, household_id: event.target.value })}
+                disabled={draft.visibility !== "household"}
+              >
+                <option value="">Select household</option>
+                {households.map((household) => (
+                  <option value={household.id} key={household.id}>{household.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Notes
+            <textarea rows={2} value={draft.notes} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} />
+          </label>
+          <button className="primary-button" onClick={() => void createItem()} type="button">
+            <Plus size={18} />
+            Add pantry item
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
+          <h2>Inventory</h2>
+          <span>{items.filter((item) => item.status === "active").length} active</span>
+        </div>
+        <div className="pantry-items">
+          {items.length === 0 ? (
+            <p className="empty-state">No pantry items yet.</p>
+          ) : (
+            items.map((item) => (
+              <PantryItemRow
+                item={item}
+                key={item.id}
+                onDelete={() => void deleteItem(item.id)}
+                onUpdate={(payload) => void updateItem(item, payload)}
+              />
+            ))
+          )}
+        </div>
+      </section>
+    </section>
+  );
+}
+
+function PantryItemRow({
+  item,
+  onDelete,
+  onUpdate
+}: {
+  item: PantryItem;
+  onDelete: () => void;
+  onUpdate: (payload: Record<string, unknown>) => void;
+}) {
+  const [quantity, setQuantity] = useState(item.quantity ?? 0);
+  const [quantityUnit, setQuantityUnit] = useState(item.quantity_unit ?? "");
+  const [location, setLocation] = useState(item.storage_location ?? "");
+  const [threshold, setThreshold] = useState(item.low_stock_threshold ?? 0);
+
+  useEffect(() => {
+    setQuantity(item.quantity ?? 0);
+    setQuantityUnit(item.quantity_unit ?? "");
+    setLocation(item.storage_location ?? "");
+    setThreshold(item.low_stock_threshold ?? 0);
+  }, [item.quantity, item.quantity_unit, item.storage_location, item.low_stock_threshold]);
+
+  return (
+    <article className={`pantry-item ${item.is_low_stock ? "low" : ""}`}>
+      <div>
+        <strong>{item.name}</strong>
+        <span>
+          {item.storage_location || "No location"} · {item.expires_on ? `expires ${item.expires_on}` : "no expiry"}
+        </span>
+      </div>
+      <input type="number" min={0} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} aria-label={`${item.name} quantity`} />
+      <input value={quantityUnit} onChange={(event) => setQuantityUnit(event.target.value)} aria-label={`${item.name} unit`} />
+      <input value={location} onChange={(event) => setLocation(event.target.value)} aria-label={`${item.name} location`} />
+      <input type="number" min={0} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} aria-label={`${item.name} low stock threshold`} />
+      <button
+        className="secondary-button compact-button"
+        onClick={() => onUpdate({
+          quantity,
+          quantity_unit: quantityUnit || null,
+          storage_location: location || null,
+          low_stock_threshold: threshold || null
+        })}
+        type="button"
+      >
+        Save
+      </button>
+      <button
+        className="secondary-button compact-button"
+        onClick={() => onUpdate({ status: item.status === "active" ? "depleted" : "active" })}
+        type="button"
+      >
+        {item.status === "active" ? "Deplete" : "Restore"}
+      </button>
+      <button className="icon-button danger" onClick={onDelete} type="button" aria-label={`Remove ${item.name}`}>
+        <Trash2 size={17} />
+      </button>
+    </article>
+  );
+}
+
+function daysUntil(date: string) {
+  const today = new Date();
+  const target = new Date(`${date}T12:00:00`);
+  today.setHours(12, 0, 0, 0);
+  return Math.ceil((target.getTime() - today.getTime()) / 86_400_000);
+}

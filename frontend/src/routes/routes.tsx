@@ -1,7 +1,7 @@
-import { Activity, Gauge, Plus, Settings } from "lucide-react";
+import { Activity, BookOpenText, Gauge, Plus, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
-export type Screen = "today" | "health" | "add" | "settings";
+export type Screen = "today" | "health" | "add" | "diary" | "settings";
 export type AuthMode = "register" | "login";
 
 export type AppRoute = {
@@ -15,6 +15,7 @@ export const appRoutes: AppRoute[] = [
   { id: "today", label: "Today", title: "Today", icon: <Gauge size={20} /> },
   { id: "health", label: "Health", title: "Health", icon: <Activity size={20} /> },
   { id: "add", label: "Add", title: "Quick Add", icon: <Plus size={24} /> },
+  { id: "diary", label: "Diary", title: "Diary", icon: <BookOpenText size={20} /> },
   { id: "settings", label: "Settings", title: "Settings", icon: <Settings size={20} /> }
 ];
 

@@ -7,14 +7,18 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
 - First-user setup and login
-- Simplified Today/Health/+/Settings mobile navigation
+- Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
+- Diary screen for date-based food log history and meal deletion
 - Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, and manual entry
 - Goal editing
 - Health provider status, mock sync, and manual sample import
 - OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
-- Admin/privacy status views
+- Settings-owned status, admin, theme, profile, and data views
+- Settings-owned shopping list management for private and household lists
+- Settings-owned pantry inventory management for private and household items
+- Settings-owned recipe creation, external recipe import, pantry matching, recipe logging, and missing-ingredient shopping actions
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
 Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the existing goals API, so changing calories automatically scales protein, carb, and fat targets.
@@ -37,6 +41,9 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/auth`: registration and login
 - `api/foods`: local food database
 - `api/meals`: food logs and daily totals
+- `api/shopping_lists`: encrypted private and household shopping lists
+- `api/pantry`: encrypted private and household pantry inventory
+- `api/recipes`: encrypted private and household recipes, TheMealDB external import, and pantry-aware actions
 - `api/goals`: nutrition targets
 - `api/health`: encrypted health sample import, daily health summaries, provider registry, and mock sync
 - `api/ocr`: encrypted OCR draft creation and explicit draft confirmation
@@ -67,6 +74,10 @@ Core tables:
 - `household_recipes`
 - `household_challenges`
 - `household_challenge_checkins`
+- `shopping_lists`
+- `shopping_list_items`
+- `pantry_items`
+- `recipes`
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
@@ -75,6 +86,14 @@ Health samples follow the same pattern. Exact sample timestamps and values are e
 OCR and AI food-entry drafts are encrypted and stored as pending review records. They can create food records only through the confirmation endpoint, which accepts user-corrected nutrition values.
 
 Household collaboration records are explicit shared artifacts. Shared meal payloads, recipes, challenge descriptions, and challenge check-in values are encrypted. Household IDs, membership rows, challenge metrics, and date buckets remain plaintext so authorization and household analytics can run without exposing personal logs.
+
+Shopping lists encrypt list names and item details, including names, quantities, and units. Ownership, household IDs, visibility, status, item checked state, and timestamps remain plaintext for authorization and list filtering.
+
+Pantry items encrypt item names, quantities, units, storage locations, low-stock thresholds, and notes. Ownership, household IDs, linked food IDs, visibility, status, expiration date buckets, and timestamps remain plaintext for authorization, filtering, and expiring-item views.
+
+Recipes encrypt names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions. Ownership, household IDs, visibility, status, and timestamps remain plaintext for authorization and recipe listing. Pantry-aware recipe matching decrypts accessible pantry items in the backend, computes ingredient availability, and returns only the application-level match result.
+
+External recipe providers are backend-only adapters. TheMealDB search/detail responses are returned to the frontend for review and are not persisted until a user explicitly imports them into the encrypted recipe model.
 
 ## Health Providers
 
@@ -92,6 +111,10 @@ Native mobile stores require a trusted bridge or export flow. The backend does n
 The Phase 3 implementation provides the review pipeline and draft storage. It includes a deterministic local parser for OCR/plain text and a gated AI draft endpoint. External OCR workers, cloud AI providers, and local model runners are adapter work that can feed the same encrypted draft table.
 
 The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically.
+
+## Recipe Providers
+
+The first external recipe provider is TheMealDB. The backend uses the V1 API with `THEMEALDB_API_KEY` and exposes provider search, detail, and import endpoints. Provider access is gated by `RECIPE_PROVIDERS_ENABLED`.
 
 ## Household Collaboration
 

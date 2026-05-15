@@ -8,6 +8,9 @@ pub mod health;
 pub mod households;
 pub mod meals;
 pub mod ocr;
+pub mod pantry;
+pub mod recipes;
+pub mod shopping_lists;
 
 use axum::{routing::get, Json, Router};
 use utoipa::OpenApi;
@@ -54,6 +57,31 @@ use crate::{
         meals::list_daily_meals,
         meals::create_meal_log,
         meals::delete_meal_log,
+        pantry::list_pantry_items,
+        pantry::create_pantry_item,
+        pantry::get_pantry_item,
+        pantry::update_pantry_item,
+        pantry::delete_pantry_item,
+        recipes::list_recipes,
+        recipes::create_recipe,
+        recipes::get_recipe,
+        recipes::update_recipe,
+        recipes::delete_recipe,
+        recipes::log_recipe_meal,
+        recipes::add_missing_ingredients_to_shopping_list,
+        recipes::list_external_recipe_providers,
+        recipes::search_external_recipes,
+        recipes::get_external_recipe,
+        recipes::import_external_recipe,
+        shopping_lists::list_shopping_lists,
+        shopping_lists::create_shopping_list,
+        shopping_lists::get_shopping_list,
+        shopping_lists::update_shopping_list,
+        shopping_lists::delete_shopping_list,
+        shopping_lists::create_shopping_list_item,
+        shopping_lists::update_shopping_list_item,
+        shopping_lists::delete_shopping_list_item,
+        shopping_lists::move_shopping_list_item_to_pantry,
         goals::get_current_goal,
         goals::upsert_current_goal,
         admin::get_settings,
@@ -104,6 +132,36 @@ use crate::{
             meals::CreateMealLogRequest,
             meals::DailyMealsResponse,
             meals::MacroTotals,
+            pantry::PantryItemDto,
+            pantry::CreatePantryItemRequest,
+            pantry::UpdatePantryItemRequest,
+            pantry::PantryIngredientAvailability,
+            pantry::PantryConsumptionDto,
+            recipes::RecipeIngredientInput,
+            recipes::CreateUserRecipeRequest,
+            recipes::UpdateUserRecipeRequest,
+            recipes::LogRecipeMealRequest,
+            recipes::AddMissingIngredientsRequest,
+            recipes::ExternalRecipeSearchQuery,
+            recipes::ImportExternalRecipeRequest,
+            recipes::ExternalRecipeProviderDto,
+            recipes::ExternalRecipeSummaryDto,
+            recipes::ExternalRecipeIngredientDto,
+            recipes::ExternalRecipeDetailDto,
+            recipes::ImportExternalRecipeResponse,
+            recipes::RecipeIngredientDto,
+            recipes::RecipePantryMatchDto,
+            recipes::RecipeDto,
+            recipes::RecipeLogResponse,
+            recipes::MissingIngredientDto,
+            recipes::RecipeShoppingListResponse,
+            shopping_lists::ShoppingListDto,
+            shopping_lists::ShoppingListItemDto,
+            shopping_lists::CreateShoppingListRequest,
+            shopping_lists::UpdateShoppingListRequest,
+            shopping_lists::CreateShoppingListItemRequest,
+            shopping_lists::UpdateShoppingListItemRequest,
+            shopping_lists::MoveShoppingListItemToPantryRequest,
             goals::GoalDto,
             goals::UpsertGoalRequest,
             admin::AdminSettingsResponse,
@@ -119,6 +177,9 @@ use crate::{
         (name = "auth", description = "Email/password authentication"),
         (name = "foods", description = "Food search and local food creation"),
         (name = "meals", description = "Food logging"),
+        (name = "pantry", description = "Private and household pantry inventory"),
+        (name = "recipes", description = "Private and household recipes with pantry matching"),
+        (name = "shopping-lists", description = "Private and household shopping lists"),
         (name = "goals", description = "Nutrition and habit goals"),
         (name = "admin", description = "Runtime admin configuration"),
         (name = "federation", description = "Opt-in federation status")
@@ -136,6 +197,9 @@ pub fn router() -> Router<AppState> {
         .nest("/api/auth", auth::router())
         .nest("/api/foods", foods::router())
         .nest("/api/meals", meals::router())
+        .nest("/api/pantry", pantry::router())
+        .nest("/api/recipes", recipes::router())
+        .nest("/api/shopping-lists", shopping_lists::router())
         .nest("/api/goals", goals::router())
         .nest("/api/admin", admin::router())
         .nest("/api/federation", federation::router())

@@ -34,8 +34,11 @@ The backend encrypts these payloads before storage:
 - Household names
 - OCR and AI food-entry drafts, including raw OCR text and parsed nutrition fields
 - Household shared meals, recipes, challenge descriptions, and challenge check-in values
+- Shopping list names and item details, including item names, quantities, and units
+- Pantry item details, including item names, quantities, units, storage locations, low-stock thresholds, and notes
+- Recipe details, including names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions
 
-Some operational metadata remains queryable in plaintext, including user IDs, roles, active status, visibility flags, provider IDs, created timestamps, draft status/source, household IDs, challenge metrics, meal date buckets, health sample date buckets, and household shared date buckets. PostgreSQL volume or disk encryption is still recommended for defense in depth.
+Some operational metadata remains queryable in plaintext, including user IDs, roles, active status, visibility flags, provider IDs, created timestamps, draft status/source, household IDs, challenge metrics, shopping list status, item checked state, pantry item status, pantry expiration date buckets, recipe status, meal date buckets, health sample date buckets, and household shared date buckets. PostgreSQL volume or disk encryption is still recommended for defense in depth.
 
 ## Privacy Guardrails
 
@@ -48,6 +51,7 @@ Federation is disabled by default. The system must not automatically share:
 
 AI and OCR outputs must remain review-before-save. The system does not auto-save OCR or AI-derived entries.
 The Phase 3 draft confirmation flow enforces this by storing OCR/AI results as pending encrypted drafts and creating foods only through explicit confirmation.
+External recipe provider results follow the same review-before-save rule. The backend returns TheMealDB search/detail data transiently and stores it only when the user imports it as an encrypted local recipe.
 Instance-wide food sharing is admin-only; regular users can keep foods local or share them with households where they are members.
 Household analytics are based on explicitly shared household meals, recipes, challenges, and check-ins. Personal meal logs and raw health samples are not automatically included in household analytics.
 

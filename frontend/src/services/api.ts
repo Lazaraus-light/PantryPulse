@@ -7,6 +7,9 @@ import type {
   DailyHealthResponse,
   DailyMealsResponse,
   FederationStatus,
+  ExternalRecipeDetail,
+  ExternalRecipeProvider,
+  ExternalRecipeSummary,
   Food,
   FoodEntryDraft,
   Goal,
@@ -19,6 +22,12 @@ import type {
   HealthProvider,
   HealthSample,
   MealLog,
+  PantryItem,
+  Recipe,
+  ImportExternalRecipeResponse,
+  RecipeLogResponse,
+  RecipeShoppingListResponse,
+  ShoppingList,
   SyncHealthResponse,
   User
 } from "../types";
@@ -211,6 +220,102 @@ export const api = {
   ) =>
     request<HouseholdChallengeCheckin>(
       `/households/${householdId}/challenges/${challengeId}/checkins`,
+      {
+        method: "POST",
+        body: body(payload)
+      },
+      token
+    ),
+  shoppingLists: (token: string) =>
+    request<ShoppingList[]>("/shopping-lists", {}, token),
+  createShoppingList: (token: string, payload: JsonBody) =>
+    request<ShoppingList>("/shopping-lists", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  getShoppingList: (token: string, listId: string) =>
+    request<ShoppingList>(`/shopping-lists/${listId}`, {}, token),
+  updateShoppingList: (token: string, listId: string, payload: JsonBody) =>
+    request<ShoppingList>(`/shopping-lists/${listId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deleteShoppingList: (token: string, listId: string) =>
+    request<void>(`/shopping-lists/${listId}`, { method: "DELETE" }, token),
+  createShoppingListItem: (token: string, listId: string, payload: JsonBody) =>
+    request<ShoppingList>(`/shopping-lists/${listId}/items`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  updateShoppingListItem: (token: string, listId: string, itemId: string, payload: JsonBody) =>
+    request<ShoppingList>(`/shopping-lists/${listId}/items/${itemId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deleteShoppingListItem: (token: string, listId: string, itemId: string) =>
+    request<ShoppingList>(`/shopping-lists/${listId}/items/${itemId}`, {
+      method: "DELETE"
+    }, token),
+  moveShoppingListItemToPantry: (token: string, listId: string, itemId: string, payload: JsonBody) =>
+    request<ShoppingList>(`/shopping-lists/${listId}/items/${itemId}/move-to-pantry`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  pantryItems: (token: string) =>
+    request<PantryItem[]>("/pantry", {}, token),
+  createPantryItem: (token: string, payload: JsonBody) =>
+    request<PantryItem>("/pantry", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  updatePantryItem: (token: string, itemId: string, payload: JsonBody) =>
+    request<PantryItem>(`/pantry/${itemId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deletePantryItem: (token: string, itemId: string) =>
+    request<void>(`/pantry/${itemId}`, { method: "DELETE" }, token),
+  recipes: (token: string) =>
+    request<Recipe[]>("/recipes", {}, token),
+  createRecipe: (token: string, payload: JsonBody) =>
+    request<Recipe>("/recipes", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  updateRecipe: (token: string, recipeId: string, payload: JsonBody) =>
+    request<Recipe>(`/recipes/${recipeId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deleteRecipe: (token: string, recipeId: string) =>
+    request<void>(`/recipes/${recipeId}`, { method: "DELETE" }, token),
+  logRecipeMeal: (token: string, recipeId: string, payload: JsonBody) =>
+    request<RecipeLogResponse>(`/recipes/${recipeId}/log`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  addMissingRecipeIngredientsToShoppingList: (token: string, recipeId: string, payload: JsonBody) =>
+    request<RecipeShoppingListResponse>(`/recipes/${recipeId}/add-missing-to-shopping-list`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  externalRecipeProviders: (token: string) =>
+    request<ExternalRecipeProvider[]>("/recipes/external/providers", {}, token),
+  searchExternalRecipes: (token: string, provider: string, q: string) =>
+    request<ExternalRecipeSummary[]>(
+      `/recipes/external/search?provider=${encodeURIComponent(provider)}&q=${encodeURIComponent(q)}`,
+      {},
+      token
+    ),
+  externalRecipe: (token: string, provider: string, externalId: string) =>
+    request<ExternalRecipeDetail>(
+      `/recipes/external/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}`,
+      {},
+      token
+    ),
+  importExternalRecipe: (token: string, provider: string, externalId: string, payload: JsonBody) =>
+    request<ImportExternalRecipeResponse>(
+      `/recipes/external/${encodeURIComponent(provider)}/${encodeURIComponent(externalId)}/import`,
       {
         method: "POST",
         body: body(payload)

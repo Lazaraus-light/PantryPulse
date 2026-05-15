@@ -167,6 +167,155 @@ export type HouseholdChallengeCheckin = {
   created_at: string;
 };
 
+export type ShoppingListItem = {
+  id: string;
+  shopping_list_id: string;
+  food_id?: string | null;
+  name: string;
+  quantity?: number | null;
+  quantity_unit?: string | null;
+  checked: boolean;
+  source: string;
+  pantry_item_id?: string | null;
+  recipe_id?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ShoppingList = {
+  id: string;
+  household_id?: string | null;
+  name: string;
+  status: string;
+  visibility: string;
+  items: ShoppingListItem[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type PantryItem = {
+  id: string;
+  household_id?: string | null;
+  food_id?: string | null;
+  name: string;
+  quantity?: number | null;
+  quantity_unit?: string | null;
+  storage_location?: string | null;
+  low_stock_threshold?: number | null;
+  expires_on?: string | null;
+  visibility: string;
+  status: string;
+  notes?: string | null;
+  is_low_stock: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecipeIngredient = {
+  food_id?: string | null;
+  name: string;
+  quantity?: number | null;
+  quantity_unit?: string | null;
+  notes?: string | null;
+  has_pantry_item: boolean;
+  has_enough_pantry: boolean;
+  pantry_quantity?: number | null;
+  pantry_item_ids: string[];
+};
+
+export type RecipePantryMatch = {
+  all_ingredients_available: boolean;
+  matched_count: number;
+  missing_count: number;
+};
+
+export type Recipe = {
+  id: string;
+  household_id?: string | null;
+  name: string;
+  description?: string | null;
+  servings: number;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  ingredients: RecipeIngredient[];
+  instructions: string[];
+  visibility: string;
+  status: string;
+  pantry_match: RecipePantryMatch;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PantryConsumption = {
+  ingredient_name: string;
+  requested_quantity?: number | null;
+  quantity_unit?: string | null;
+  consumed_quantity: number;
+  remaining_needed?: number | null;
+  pantry_item_ids: string[];
+};
+
+export type RecipeLogResponse = {
+  meal: MealLog;
+  pantry_updates: PantryConsumption[];
+};
+
+export type MissingIngredient = {
+  food_id?: string | null;
+  name: string;
+  quantity?: number | null;
+  quantity_unit?: string | null;
+  available_quantity?: number | null;
+};
+
+export type RecipeShoppingListResponse = {
+  shopping_list?: ShoppingList | null;
+  added_items: MissingIngredient[];
+};
+
+export type ExternalRecipeProvider = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  status: string;
+};
+
+export type ExternalRecipeSummary = {
+  provider: string;
+  external_id: string;
+  name: string;
+  category?: string | null;
+  area?: string | null;
+  thumbnail_url?: string | null;
+  source_url?: string | null;
+};
+
+export type ExternalRecipeIngredient = {
+  name: string;
+  measure?: string | null;
+};
+
+export type ExternalRecipeDetail = {
+  provider: string;
+  external_id: string;
+  name: string;
+  category?: string | null;
+  area?: string | null;
+  instructions: string[];
+  ingredients: ExternalRecipeIngredient[];
+  thumbnail_url?: string | null;
+  source_url?: string | null;
+  youtube_url?: string | null;
+};
+
+export type ImportExternalRecipeResponse = {
+  external: ExternalRecipeDetail;
+  recipe: Recipe;
+};
+
 export type MealLog = {
   id: string;
   food_id?: string | null;

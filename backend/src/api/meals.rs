@@ -9,7 +9,10 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    api::foods::accessible_food,
+    api::{
+        foods::accessible_food,
+        pantry::{consume_pantry_for_user, PantryNeed},
+    },
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
     state::AppState,
@@ -28,6 +31,20 @@ pub struct CreateMealLogRequest {
     pub meal_type: String,
     pub logged_at: Option<DateTime<Utc>>,
     pub serving_multiplier: f64,
+    pub pull_from_pantry: Option<bool>,
+}
+
+pub struct CreateMealLogEntry {
+    pub food_id: Option<Uuid>,
+    pub meal_type: String,
+    pub logged_at: Option<DateTime<Utc>>,
+    pub serving_multiplier: f64,
+    pub food_name_snapshot: String,
+    pub calories: f64,
+    pub protein_g: f64,
+    pub carbs_g: f64,
+    pub fat_g: f64,
+    pub fiber_g: f64,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -184,21 +201,71 @@ pub async fn create_meal_log(
 
     let food = accessible_food(&state, auth.user.id, payload.food_id).await?;
     let multiplier = payload.serving_multiplier;
-    let logged_at = payload.logged_at.unwrap_or_else(Utc::now);
+    let meal = create_meal_log_for_user(
+        &state,
+        auth.user.id,
+        CreateMealLogEntry {
+            food_id: Some(food.id),
+            meal_type: payload.meal_type.trim().to_string(),
+            logged_at: payload.logged_at,
+            serving_multiplier: multiplier,
+            food_name_snapshot: food.name.clone(),
+            calories: food.calories_per_serving * multiplier,
+            protein_g: food.protein_g * multiplier,
+            carbs_g: food.carbs_g * multiplier,
+            fat_g: food.fat_g * multiplier,
+            fiber_g: food.fiber_g * multiplier,
+        },
+    )
+    .await?;
+
+    if payload.pull_from_pantry.unwrap_or(true) {
+        let _updates = consume_pantry_for_user(
+            &state,
+            auth.user.id,
+            &[PantryNeed {
+                food_id: Some(food.id),
+                name: food.name,
+                quantity: Some(food.serving_size_amount * multiplier),
+                quantity_unit: Some(food.serving_size_unit),
+            }],
+            1.0,
+        )
+        .await?;
+    }
+
+    Ok(Json(meal))
+}
+
+pub async fn create_meal_log_for_user(
+    state: &AppState,
+    user_id: Uuid,
+    entry: CreateMealLogEntry,
+) -> Result<MealLogDto, AppError> {
+    if entry.serving_multiplier <= 0.0 {
+        return Err(AppError::bad_request(
+            "serving multiplier must be greater than zero",
+        ));
+    }
+    if entry.meal_type.trim().is_empty() {
+        return Err(AppError::bad_request("meal type is required"));
+    }
+
+    let logged_at = entry.logged_at.unwrap_or_else(Utc::now);
     let private = MealPrivateData {
-        meal_type: payload.meal_type.trim().to_string(),
+        meal_type: entry.meal_type.trim().to_string(),
         logged_at,
-        serving_multiplier: multiplier,
-        food_name_snapshot: food.name,
-        calories: food.calories_per_serving * multiplier,
-        protein_g: food.protein_g * multiplier,
-        carbs_g: food.carbs_g * multiplier,
-        fat_g: food.fat_g * multiplier,
-        fiber_g: food.fiber_g * multiplier,
+        serving_multiplier: entry.serving_multiplier,
+        food_name_snapshot: entry.food_name_snapshot,
+        calories: entry.calories,
+        protein_g: entry.protein_g,
+        carbs_g: entry.carbs_g,
+        fat_g: entry.fat_g,
+        fiber_g: entry.fiber_g,
     };
     let entry_ciphertext = state.crypto.encrypt_json("meal_logs.entry.v1", &private)?;
 
-    let meal = sqlx::query_as::<_, EncryptedMealLogRecord>(
+    sqlx::query_as::<_, EncryptedMealLogRecord>(
         r#"
         INSERT INTO meal_logs (
             id, user_id, food_id, logged_date, entry_ciphertext
@@ -208,15 +275,13 @@ pub async fn create_meal_log(
         "#,
     )
     .bind(Uuid::new_v4())
-    .bind(auth.user.id)
-    .bind(food.id)
+    .bind(user_id)
+    .bind(entry.food_id)
     .bind(logged_at.date_naive())
     .bind(entry_ciphertext)
     .fetch_one(&state.pool)
     .await?
-    .decrypt(&state)?;
-
-    Ok(Json(meal))
+    .decrypt(state)
 }
 
 #[utoipa::path(

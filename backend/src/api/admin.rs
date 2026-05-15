@@ -121,6 +121,7 @@ fn validate_setting_key(key: &str) -> Result<(), AppError> {
         "health_connect_enabled",
         "samsung_health_enabled",
         "garmin_enabled",
+        "recipe_providers_enabled",
     ];
 
     if allowed.contains(&key) {

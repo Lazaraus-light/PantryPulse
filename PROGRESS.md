@@ -349,10 +349,15 @@
 - Added backend unit tests for Open Food Facts barcode import draft mapping.
 - Added frontend Vitest coverage for macro percentage conversion and GoalsView calorie-scaled save payloads.
 - Updated frontend nginx to serve HTTPS, redirect HTTP to HTTPS, and provide a development self-signed fallback certificate that can be replaced by mounted production certificates.
+- Updated bottom navigation to `Today`, `Health`, `+`, `Diary`, and `Settings`.
+- Added a Diary screen with previous/next day navigation, date selection, daily macro totals, grouped meal timeline, and meal deletion.
+- Moved authenticated technical indicators into Settings > Status, including instance/API/provider/privacy/build/diagnostic details.
+- Simplified the authenticated topbar to the product label, current page title, and compact backend status dot.
 
 ### Remaining
 
 - Add Playwright/mobile-device scanner flow coverage with mocked camera and barcode results.
+- Add backend support for diary edit, copy meal, repeat meal, and copy-day actions.
 - Add tests for favorite permissions and shared/instance favorite behavior.
 - Expand frontend validation coverage beyond macro conversion into full form error-state coverage.
 - Add field-level OCR confidence/provenance when the OCR provider abstraction is wired to backend image processing.
@@ -378,4 +383,175 @@
 - `docker compose build frontend` succeeds with HTTPS nginx configuration.
 - `docker run ... pantrypulse-frontend nginx -t` succeeds when the Compose `backend` hostname is mapped.
 - `docker compose build backend` succeeds using `rust:1.88-bookworm`.
+- `docker run ... cargo test` passes for backend unit tests.
+
+## Navigation Diary And Shopping List Foundation
+
+### Completed
+
+- Added `Diary` to the bottom navigation and kept `+` centered in the five-item nav.
+- Moved technical authenticated status visuals into `Settings > Status`.
+- Added a Diary screen with day navigation, macro totals, grouped meal history, and meal deletion using existing meal APIs.
+- Added encrypted shopping list storage with private and household visibility.
+- Added shopping list item storage with encrypted item names, quantities, and units.
+- Added shopping list APIs for list create/read/update/delete and item add/update/delete/check-off behavior.
+- Added `Settings > Shopping` UI for creating private/household lists, adding manual or food-based items, checking items off, editing quantity/unit, and removing items.
+- Added move-to-pantry support for checked or purchased shopping items.
+
+### Remaining
+
+- Add backend tests for shopping list private/household authorization rules.
+- Add diary edit, copy meal, repeat meal, and copy-day backend endpoints.
+
+### API Changes
+
+- Added `GET /api/shopping-lists`.
+- Added `POST /api/shopping-lists`.
+- Added `GET /api/shopping-lists/{list_id}`.
+- Added `PATCH /api/shopping-lists/{list_id}`.
+- Added `DELETE /api/shopping-lists/{list_id}`.
+- Added `POST /api/shopping-lists/{list_id}/items`.
+- Added `PATCH /api/shopping-lists/{list_id}/items/{item_id}`.
+- Added `DELETE /api/shopping-lists/{list_id}/items/{item_id}`.
+- Added `POST /api/shopping-lists/{list_id}/items/{item_id}/move-to-pantry`.
+
+### Database Changes
+
+- Added migration `0007_shopping_lists.sql`.
+- Added `shopping_lists`.
+- Added `shopping_list_items`.
+
+### Verification
+
+- `npm run test` passes for the frontend.
+- `npm run build` succeeds for the frontend.
+- `docker run ... cargo test` passes for backend unit tests.
+- `docker compose config` succeeds.
+- `docker compose build backend` succeeds.
+- `docker compose build frontend` succeeds.
+- `docker compose up -d` starts backend, frontend, and PostgreSQL successfully.
+
+## Phase 6 Recipes Implementation
+
+### Completed
+
+- Added encrypted first-class recipe storage with private and household visibility.
+- Added recipe APIs for create/read/update/delete.
+- Added pantry-aware recipe responses that mark ingredient availability and highlight recipes where every ingredient is covered by pantry inventory.
+- Added recipe logging that creates meal log snapshots and pulls scaled ingredient quantities from matching pantry items.
+- Added regular food meal logging pantry consumption for matching food-based pantry items.
+- Added missing-ingredient shopping list flow that adds pantry gaps to an existing list or creates a recipe list.
+- Added `Settings > Recipes` UI for creating recipes, viewing pantry-ready recipes, logging recipes, deleting recipes, and adding missing ingredients to shopping.
+- Re-pinned the backend Docker builder image to `rust:1.88-bookworm` to match Docker documentation.
+
+### Remaining
+
+- Add backend authorization tests for recipe private/household access and owner-only editing.
+- Add frontend tests for recipe creation, pantry-ready highlighting, logging, and shopping actions.
+- Add richer pantry quantity normalization and unit conversion for recipe matching.
+- Add recipe editing UI.
+
+### API Changes
+
+- Added `GET /api/recipes`.
+- Added `POST /api/recipes`.
+- Added `GET /api/recipes/{recipe_id}`.
+- Added `PATCH /api/recipes/{recipe_id}`.
+- Added `DELETE /api/recipes/{recipe_id}`.
+- Added `POST /api/recipes/{recipe_id}/log`.
+- Added `POST /api/recipes/{recipe_id}/add-missing-to-shopping-list`.
+- Extended `POST /api/meals` with optional `pull_from_pantry`.
+
+### Database Changes
+
+- Added migration `0009_recipes.sql`.
+- Added `recipes`.
+- Added `shopping_list_items_recipe_idx`.
+
+### Verification
+
+- `docker run ... cargo test` passes for backend unit tests.
+- `npm run test` passes for the frontend.
+- `npm run build` succeeds for the frontend.
+- `docker compose config` succeeds.
+- `docker compose build backend` succeeds.
+- `docker compose build frontend` succeeds.
+- `cargo fmt --check` could not run because the `rust:1.88-bookworm` image does not include `cargo-fmt`.
+
+## Phase 7 External Recipe Providers
+
+### Completed
+
+- Added `RECIPE_PROVIDERS_ENABLED` and `THEMEALDB_API_KEY` configuration.
+- Added external recipe provider endpoints for provider status, search, detail review, and import.
+- Added TheMealDB V1 integration using search, filter, and lookup endpoints.
+- Kept external provider results transient until explicit user import.
+- Added `Settings > Recipes` import UI for searching TheMealDB, reviewing ingredients, choosing visibility, and importing into encrypted local recipes.
+- Updated Docker, deployment, API, architecture, security, README, changelog, and plan documentation for external recipe providers.
+
+### Remaining
+
+- Add provider trait/module split before adding a second provider.
+- Add provider-specific tests with mocked HTTP responses.
+- Add nutrition review/editing during external recipe import.
+- Add external recipe provider status to `Settings > Status`.
+- Add recipe suggestions based on pantry and goals.
+
+### API Changes
+
+- Added `GET /api/recipes/external/providers`.
+- Added `GET /api/recipes/external/search`.
+- Added `GET /api/recipes/external/{provider}/{external_id}`.
+- Added `POST /api/recipes/external/{provider}/{external_id}/import`.
+
+### Configuration Changes
+
+- Added `RECIPE_PROVIDERS_ENABLED`.
+- Added `THEMEALDB_API_KEY`.
+
+### Verification
+
+- `docker run ... cargo test` passes for backend unit tests.
+- `npm run test` passes for the frontend.
+- `npm run build` succeeds for the frontend.
+- `docker compose config --quiet` succeeds.
+- `docker compose build backend frontend` succeeds.
+- `docker compose up -d` starts Postgres, backend, and frontend.
+- `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
+- `curl -k -I https://127.0.0.1:3443` returns `200`.
+
+## Pantry Foundation
+
+### Completed
+
+- Added encrypted pantry item storage with private and household visibility.
+- Added pantry APIs for item create/read/update/delete, low-stock status, expiration dates, and depleted/restored status.
+- Added `Settings > Pantry` UI for creating food-linked or manual pantry items, editing quantity/unit/location/threshold, tracking low-stock and expiring items, and deleting items.
+- Added shopping list item conversion into pantry inventory while marking the shopping item checked and linking it to the created pantry item.
+
+### Remaining
+
+- Add backend tests for pantry private/household authorization rules.
+- Add richer quantity normalization and unit conversion for pantry matching.
+- Add low-stock shopping suggestions from pantry thresholds.
+- Add expiry reminders and stale/depleted item cleanup workflows.
+
+### API Changes
+
+- Added `GET /api/pantry`.
+- Added `POST /api/pantry`.
+- Added `GET /api/pantry/{item_id}`.
+- Added `PATCH /api/pantry/{item_id}`.
+- Added `DELETE /api/pantry/{item_id}`.
+
+### Database Changes
+
+- Added migration `0008_pantry_items.sql`.
+- Added `pantry_items`.
+- Added `shopping_list_items.pantry_item_id` indexing for move-to-pantry links.
+
+### Verification
+
+- `npm run test` passes for the frontend.
+- `npm run build` succeeds for the frontend.
 - `docker run ... cargo test` passes for backend unit tests.

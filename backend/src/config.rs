@@ -20,6 +20,7 @@ pub struct Config {
     pub features: FeatureFlags,
     pub ai_provider_mode: String,
     pub ai_provider_endpoint: Option<String>,
+    pub themealdb_api_key: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -30,6 +31,7 @@ pub struct FeatureFlags {
     pub garmin_enabled: bool,
     pub ocr_enabled: bool,
     pub ai_assist_enabled: bool,
+    pub recipe_providers_enabled: bool,
 }
 
 impl Config {
@@ -70,11 +72,13 @@ impl Config {
                 garmin_enabled: read_bool("GARMIN_ENABLED", false),
                 ocr_enabled: read_bool("OCR_ENABLED", true),
                 ai_assist_enabled: read_bool("AI_ASSIST_ENABLED", false),
+                recipe_providers_enabled: read_bool("RECIPE_PROVIDERS_ENABLED", true),
             },
             ai_provider_mode: read_string("AI_PROVIDER_MODE", "disabled"),
             ai_provider_endpoint: env::var("AI_PROVIDER_ENDPOINT")
                 .ok()
                 .filter(|value| !value.trim().is_empty()),
+            themealdb_api_key: read_string("THEMEALDB_API_KEY", "1"),
         })
     }
 }

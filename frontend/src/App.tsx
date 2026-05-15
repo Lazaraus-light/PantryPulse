@@ -4,6 +4,7 @@ import { AddSheet } from "./features/add/AddSheet";
 import { HealthView } from "./features/health/HealthView";
 import { AppLayout } from "./layouts/AppLayout";
 import { AuthScreen } from "./pages/AuthPage";
+import { DiaryPage } from "./pages/DiaryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayView } from "./pages/TodayPage";
 import { screenFromHash, type Screen } from "./routes/routes";
@@ -174,14 +175,10 @@ export default function App() {
   return (
     <AppLayout
       activeScreen={screen}
-      federation={federation}
       loading={loading}
       notice={notice}
       onNavigate={navigate}
-      onRefresh={refreshAppData}
-      onSignOut={signOut}
       serverStatus={serverStatus}
-      user={user}
     >
       {screen === "today" ? (
         <TodayView
@@ -228,12 +225,28 @@ export default function App() {
         />
       ) : null}
 
+      {screen === "diary" ? (
+        <DiaryPage
+          goal={goal}
+          token={token}
+          onChanged={async (message) => {
+            setNotice(message);
+            await refreshAppData();
+          }}
+          onError={(error) => setNotice(messageFor(error))}
+        />
+      ) : null}
+
       {screen === "settings" ? (
         <SettingsPage
           adminSettings={adminSettings}
+          aiStatus={aiStatus}
           federation={federation}
+          foods={foods}
           goal={goal}
+          healthProviders={healthProviders}
           households={households}
+          serverStatus={serverStatus}
           token={token}
           user={user}
           onChanged={async (message) => {
@@ -245,6 +258,8 @@ export default function App() {
             setGoal(nextGoal);
             setNotice("Goals updated.");
           }}
+          onRefresh={refreshAppData}
+          onSignOut={signOut}
         />
       ) : null}
     </AppLayout>

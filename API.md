@@ -61,7 +61,49 @@ Favorites are stored per user in `food_favorites`, so a user can pin their own f
 - `POST /api/meals`
 - `DELETE /api/meals/{meal_log_id}`
 
-Meal logs snapshot macro values at logging time so later food edits do not rewrite history.
+Meal logs snapshot macro values at logging time so later food edits do not rewrite history. Food meal logging pulls matching food quantities from active pantry inventory by default when a matching pantry item exists.
+
+## Shopping Lists
+
+- `GET /api/shopping-lists`
+- `POST /api/shopping-lists`
+- `GET /api/shopping-lists/{list_id}`
+- `PATCH /api/shopping-lists/{list_id}`
+- `DELETE /api/shopping-lists/{list_id}`
+- `POST /api/shopping-lists/{list_id}/items`
+- `PATCH /api/shopping-lists/{list_id}/items/{item_id}`
+- `DELETE /api/shopping-lists/{list_id}/items/{item_id}`
+- `POST /api/shopping-lists/{list_id}/items/{item_id}/move-to-pantry`
+
+Shopping list names, item names, quantities, and units are encrypted before storage. Lists can be private or household-visible. Household lists require membership and are visible to household members.
+
+## Pantry
+
+- `GET /api/pantry`
+- `POST /api/pantry`
+- `GET /api/pantry/{item_id}`
+- `PATCH /api/pantry/{item_id}`
+- `DELETE /api/pantry/{item_id}`
+
+Pantry item names, quantities, units, storage locations, low-stock thresholds, and notes are encrypted before storage. Pantry items can be private or household-visible. Household pantry items require membership and are visible to household members. Expiration dates are stored as plaintext date buckets so the app can query expiring inventory without decrypting every row.
+
+## Recipes
+
+- `GET /api/recipes`
+- `POST /api/recipes`
+- `GET /api/recipes/{recipe_id}`
+- `PATCH /api/recipes/{recipe_id}`
+- `DELETE /api/recipes/{recipe_id}`
+- `POST /api/recipes/{recipe_id}/log`
+- `POST /api/recipes/{recipe_id}/add-missing-to-shopping-list`
+- `GET /api/recipes/external/providers`
+- `GET /api/recipes/external/search?provider=themealdb&q=term`
+- `GET /api/recipes/external/{provider}/{external_id}`
+- `POST /api/recipes/external/{provider}/{external_id}/import`
+
+Recipe names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions are encrypted before storage. Recipes can be private or household-visible. Recipe list responses include pantry availability for each ingredient and flag recipes where every ingredient is currently covered by pantry inventory. Logging a recipe creates a meal log and pulls scaled ingredient quantities from pantry inventory by default. The missing-ingredient endpoint adds pantry gaps to an existing shopping list or creates a recipe shopping list when no list is supplied.
+
+External recipe provider results are transient and are not stored until the import endpoint is called. The current provider is TheMealDB, using its V1 search, filter, and lookup endpoints. Imported external recipes are saved as encrypted PantryPulse recipes.
 
 ## Goals
 

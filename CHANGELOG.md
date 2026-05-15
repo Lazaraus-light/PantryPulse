@@ -2,7 +2,13 @@
 
 ## 0.1.0 - Phase 1 Foundation
 
-- Added simplified Today/Health/+/Settings navigation with a unified quick-add flow.
+- Added simplified Today/Health/+/Diary/Settings navigation with a unified quick-add flow.
+- Added a Diary screen for date navigation, daily macro totals, grouped meal history, and meal deletion.
+- Moved technical status indicators from the authenticated topbar into Settings > Status.
+- Added encrypted private and household shopping lists with backend APIs and Settings UI for list/item management.
+- Added encrypted private and household pantry inventory with Settings UI and shopping item move-to-pantry support.
+- Added encrypted private and household recipes with pantry-ready highlighting, recipe meal logging, pantry consumption, and missing-ingredient shopping list actions.
+- Added TheMealDB external recipe search, review, and import flow.
 - Changed macro target editing to protein/carbs/fat calorie percentages that scale from target calories.
 - Added per-user favorite foods with backend persistence and quick-add UI toggles.
 - Added backend unit tests for Open Food Facts barcode import mapping.

@@ -14,6 +14,7 @@ PantryPulse is designed to run as a self-hosted Docker Compose stack. The initia
 - Back up the PostgreSQL volume.
 - Keep `.env` out of source control.
 - Keep `AI_ASSIST_ENABLED=false` unless an approved local or custom provider is configured.
+- Set `RECIPE_PROVIDERS_ENABLED=false` if the deployment should not call external recipe APIs. Use `THEMEALDB_API_KEY=1` only for development/testing; use a provider key for public deployments.
 
 Generate the data encryption key with:
 
