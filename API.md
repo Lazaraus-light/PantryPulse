@@ -8,7 +8,7 @@ Use `Authorization: Bearer <token>` for authenticated endpoints.
 
 ### `POST /api/auth/register`
 
-Creates an account. If no active users exist, the created user becomes `admin`.
+Creates an account. If no active users exist, the created account receives admin permissions.
 
 ### `POST /api/auth/login`
 
@@ -16,7 +16,7 @@ Returns a JWT and user profile.
 
 ### `GET /api/auth/me`
 
-Returns the authenticated user.
+Returns the authenticated user. Responses include `is_admin`; the raw role string is omitted for non-admin users.
 
 ## Health
 
@@ -38,7 +38,7 @@ Supported sample kinds:
 - `sleep_minutes`
 - `body_fat_percent`
 
-Direct backend sync is currently available for the `mock` provider. Health Connect and Samsung Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
+Direct backend sync is currently available for the `mock` provider. Health Connect and Samsung Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. The Samsung Health Android bridge posts selected samples to `POST /api/health/samples` with `provider_id: samsung_health`; the backend stores those samples encrypted and marks the user's Samsung Health connection as connected after a successful insert. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
 
 ## Foods
 
@@ -90,6 +90,7 @@ Pantry item names, quantities, units, storage locations, low-stock thresholds, a
 ## Recipes
 
 - `GET /api/recipes`
+- `GET /api/recipes/suggestions`
 - `POST /api/recipes`
 - `GET /api/recipes/{recipe_id}`
 - `PATCH /api/recipes/{recipe_id}`
@@ -101,9 +102,9 @@ Pantry item names, quantities, units, storage locations, low-stock thresholds, a
 - `GET /api/recipes/external/{provider}/{external_id}`
 - `POST /api/recipes/external/{provider}/{external_id}/import`
 
-Recipe names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions are encrypted before storage. Recipes can be private or household-visible. Recipe list responses include pantry availability for each ingredient and flag recipes where every ingredient is currently covered by pantry inventory. Logging a recipe creates a meal log and pulls scaled ingredient quantities from pantry inventory by default. The missing-ingredient endpoint adds pantry gaps to an existing shopping list or creates a recipe shopping list when no list is supplied.
+Recipe names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions are encrypted before storage. Recipes can be private or household-visible. Recipe list responses include pantry availability for each ingredient and flag recipes where every ingredient is currently covered by pantry inventory. Recipe suggestions score accessible recipes against current pantry coverage and the user's active calorie/macro goal, then return a suggested serving size and missing ingredients for that serving. Logging a recipe creates a meal log and pulls scaled ingredient quantities from pantry inventory by default. The missing-ingredient endpoint adds pantry gaps to an existing shopping list or creates a recipe shopping list when no list is supplied.
 
-External recipe provider results are transient and are not stored until the import endpoint is called. The current provider is TheMealDB, using its V1 search, filter, and lookup endpoints. Imported external recipes are saved as encrypted PantryPulse recipes.
+External recipe provider results are transient and are not stored until the import endpoint is called. The current provider is TheMealDB, using its V1 search, filter, and lookup endpoints. Imported external recipes are saved as encrypted PantryPulse recipes. The import endpoint accepts reviewed servings, calories, macros, ingredients, and instructions so external recipes can be corrected before saving.
 
 ## Goals
 
@@ -116,8 +117,9 @@ The API currently stores macro targets as grams. The frontend presents protein, 
 
 - `GET /api/admin/settings`
 - `PATCH /api/admin/settings`
+- `GET /api/admin/provider-status`
 
-Admin routes require `role=admin`.
+Admin routes require backend-enforced admin permissions. `GET /api/admin/provider-status` returns detailed provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers. Those diagnostics are not returned by normal user-facing status views.
 
 ## OCR
 

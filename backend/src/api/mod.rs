@@ -63,6 +63,7 @@ use crate::{
         pantry::update_pantry_item,
         pantry::delete_pantry_item,
         recipes::list_recipes,
+        recipes::suggest_recipes,
         recipes::create_recipe,
         recipes::get_recipe,
         recipes::update_recipe,
@@ -86,6 +87,7 @@ use crate::{
         goals::upsert_current_goal,
         admin::get_settings,
         admin::patch_settings,
+        admin::provider_status,
         federation::status
     ),
     components(
@@ -155,6 +157,7 @@ use crate::{
             recipes::RecipeLogResponse,
             recipes::MissingIngredientDto,
             recipes::RecipeShoppingListResponse,
+            recipes::RecipeSuggestionDto,
             shopping_lists::ShoppingListDto,
             shopping_lists::ShoppingListItemDto,
             shopping_lists::CreateShoppingListRequest,
@@ -165,6 +168,8 @@ use crate::{
             goals::GoalDto,
             goals::UpsertGoalRequest,
             admin::AdminSettingsResponse,
+            admin::AdminProviderStatusResponse,
+            admin::AdminProviderStatusDto,
             admin::PatchSettingsRequest,
             federation::FederationStatusResponse
         )

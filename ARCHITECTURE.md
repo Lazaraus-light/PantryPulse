@@ -6,19 +6,19 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
-- First-user setup and login
+- User registration and login
 - Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
 - Diary screen for date-based food log history and meal deletion
 - Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, and manual entry
 - Goal editing
-- Health provider status, mock sync, and manual sample import
+- Health connection prompts, admin-only demo sync, and manual sample import
 - OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
-- Settings-owned status, admin, theme, profile, and data views
+- Settings-owned safe status, admin-only provider diagnostics, theme, profile, and data views
 - Settings-owned shopping list management for private and household lists
 - Settings-owned pantry inventory management for private and household items
-- Settings-owned recipe creation, external recipe import, pantry matching, recipe logging, and missing-ingredient shopping actions
+- Settings-owned recipe creation/editing, reviewed external recipe import, pantry and goal-aware suggestions, pantry matching, recipe logging, and missing-ingredient shopping actions
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
 Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the existing goals API, so changing calories automatically scales protein, carb, and fat targets.
@@ -43,13 +43,13 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/meals`: food logs and daily totals
 - `api/shopping_lists`: encrypted private and household shopping lists
 - `api/pantry`: encrypted private and household pantry inventory
-- `api/recipes`: encrypted private and household recipes, TheMealDB external import, and pantry-aware actions
+- `api/recipes`: encrypted private and household recipes, TheMealDB external import, pantry and goal-aware suggestions, and pantry-aware actions
 - `api/goals`: nutrition targets
 - `api/health`: encrypted health sample import, daily health summaries, provider registry, and mock sync
 - `api/ocr`: encrypted OCR draft creation and explicit draft confirmation
 - `api/ai`: optional AI food draft creation and AI configuration status
 - `api/households`: encrypted household creation, membership listing, shared meals, recipes, challenges, and analytics
-- `api/admin`: runtime settings and audit log
+- `api/admin`: runtime settings, admin-only provider diagnostics, and audit log
 - `api/federation`: federation status guardrails
 - `health/providers`: adapter interface for future wearable integrations
 - `ocr`: provider abstraction for local Tesseract, future AI-enhanced OCR, and future cloud OCR adapters
@@ -91,9 +91,11 @@ Shopping lists encrypt list names and item details, including names, quantities,
 
 Pantry items encrypt item names, quantities, units, storage locations, low-stock thresholds, and notes. Ownership, household IDs, linked food IDs, visibility, status, expiration date buckets, and timestamps remain plaintext for authorization, filtering, and expiring-item views.
 
-Recipes encrypt names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions. Ownership, household IDs, visibility, status, and timestamps remain plaintext for authorization and recipe listing. Pantry-aware recipe matching decrypts accessible pantry items in the backend, computes ingredient availability, and returns only the application-level match result.
+Recipes encrypt names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions. Ownership, household IDs, visibility, status, and timestamps remain plaintext for authorization and recipe listing. Pantry-aware recipe matching and suggestions decrypt accessible recipe, pantry, and goal payloads in the backend, compute ingredient availability and goal fit, and return only application-level scores, missing ingredients, and serving guidance.
 
 External recipe providers are backend-only adapters. TheMealDB search/detail responses are returned to the frontend for review and are not persisted until a user explicitly imports them into the encrypted recipe model.
+
+Provider diagnostics have two frontend surfaces. `Settings > Status` shows safe summaries for normal users and can show admin-only detail when the signed-in user has admin permissions. `Settings > Admin` shows the full provider status list from `/api/admin/provider-status`. Health remains focused on user health metrics, samples, and simple connection prompts rather than technical provider diagnostics.
 
 ## Health Providers
 
@@ -101,10 +103,10 @@ Health providers are exposed through adapter descriptors:
 
 - `mock`: local sync provider for development and API validation
 - `health_connect`: Android bridge/import provider
-- `samsung_health`: export/import or local bridge provider
+- `samsung_health`: Android Samsung Health bridge provider
 - `garmin`: future OAuth provider slot
 
-Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect or Samsung Health from the web app.
+Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect or Samsung Health from the web app. The Samsung Health bridge lives in `mobile/android-samsung-health-bridge/`, uses the local Samsung Health Data SDK AAR, requests phone-side read permissions, aggregates selected samples on-device, and uploads them through the encrypted health sample API.
 
 ## OCR And AI
 
@@ -125,6 +127,8 @@ The Phase 4 implementation keeps personal logs private and adds explicit househo
 Food entries are created with `visibility='local'`. Federation status is exposed as configuration metadata only; private logs, exact weight, notes, and tokens are never shared automatically.
 
 Food favorites are explicit per-user pointers to accessible food records. They are not embedded in food payload ciphertext because favorites are user-specific and can apply to shared household or instance foods.
+
+The authenticated user response exposes an `is_admin` boolean for UI gating. The raw role string is not serialized for normal users, and detailed provider configuration is served only through admin-protected endpoints.
 
 ## OpenAPI
 

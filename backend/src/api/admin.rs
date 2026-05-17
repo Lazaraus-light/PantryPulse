@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use axum::{extract::State, routing::get, Json, Router};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use utoipa::ToSchema;
@@ -8,11 +9,14 @@ use utoipa::ToSchema;
 use crate::{
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
+    health::providers::provider_descriptors,
     state::AppState,
 };
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/settings", get(get_settings).patch(patch_settings))
+    Router::new()
+        .route("/settings", get(get_settings).patch(patch_settings))
+        .route("/provider-status", get(provider_status))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -22,6 +26,24 @@ pub struct AdminSettingsResponse {
     pub allow_public_registration: bool,
     pub feature_defaults: Value,
     pub runtime_settings: BTreeMap<String, Value>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdminProviderStatusResponse {
+    pub providers: Vec<AdminProviderStatusDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdminProviderStatusDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub enabled: bool,
+    pub configured: bool,
+    pub available: bool,
+    pub status: String,
+    pub last_checked_at: Option<DateTime<Utc>>,
+    pub admin_notes: Vec<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -110,6 +132,130 @@ pub async fn patch_settings(
     get_settings(State(state), auth).await
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/admin/provider-status",
+    tag = "admin",
+    responses((status = 200, body = AdminProviderStatusResponse), (status = 403, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn provider_status(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<AdminProviderStatusResponse>, AppError> {
+    auth.require_admin()?;
+
+    let mut providers = vec![
+        provider_status_item(
+            "food_provider_open_food_facts",
+            "Open Food Facts",
+            "food",
+            true,
+            true,
+            true,
+            vec!["Public barcode lookup provider; no local credential is required.".to_string()],
+        ),
+        provider_status_item(
+            "food_providers",
+            "Food providers",
+            "food",
+            true,
+            true,
+            true,
+            vec!["Encrypted local foods are checked before Open Food Facts imports.".to_string()],
+        ),
+        provider_status_item(
+            "ocr",
+            "OCR provider",
+            "ocr",
+            state.config.features.ocr_enabled,
+            true,
+            state.config.features.ocr_enabled,
+            if state.config.features.ocr_enabled {
+                vec!["Browser Tesseract OCR and backend review drafts are enabled.".to_string()]
+            } else {
+                vec!["OCR_ENABLED is false.".to_string()]
+            },
+        ),
+        provider_status_item(
+            "ai_provider",
+            "AI provider",
+            "ai",
+            state.config.features.ai_assist_enabled,
+            ai_configured(&state),
+            state.config.features.ai_assist_enabled && ai_configured(&state),
+            ai_notes(&state),
+        ),
+        provider_status_item(
+            "recipe_providers",
+            "Recipe providers",
+            "recipe",
+            state.config.features.recipe_providers_enabled,
+            true,
+            state.config.features.recipe_providers_enabled,
+            if state.config.features.recipe_providers_enabled {
+                vec!["External recipe search/import is enabled.".to_string()]
+            } else {
+                vec!["RECIPE_PROVIDERS_ENABLED is false.".to_string()]
+            },
+        ),
+        provider_status_item(
+            "themealdb",
+            "TheMealDB",
+            "recipe",
+            state.config.features.recipe_providers_enabled,
+            !state.config.themealdb_api_key.trim().is_empty(),
+            state.config.features.recipe_providers_enabled
+                && !state.config.themealdb_api_key.trim().is_empty(),
+            themealdb_notes(&state),
+        ),
+    ];
+
+    providers.extend(provider_descriptors(&state.config).into_iter().map(|provider| {
+        let configured = provider.configured || provider.supports_sync;
+        let available = provider.enabled && configured;
+        let mut notes = Vec::new();
+        if !provider.enabled {
+            notes.push(format!(
+                "{} is disabled by runtime configuration.",
+                provider.display_name
+            ));
+        }
+        if !provider.configured && !provider.supports_sync {
+            notes.push("Provider requires a bridge/export flow that is not configured.".to_string());
+        }
+        if provider.id == "garmin" {
+            notes.push("Garmin OAuth/token storage is not implemented yet.".to_string());
+        }
+        if provider.id == "samsung_health" {
+            notes.push(
+                "Android bridge app is available under mobile/android-samsung-health-bridge."
+                    .to_string(),
+            );
+        }
+        if provider.id == "mock" {
+            notes.push("Local validation provider; no external network access is used.".to_string());
+        }
+        if notes.is_empty() {
+            notes.push(provider.privacy_note.to_string());
+        }
+
+        AdminProviderStatusDto {
+            id: provider.id.to_string(),
+            name: provider.display_name.to_string(),
+            kind: "health".to_string(),
+            enabled: provider.enabled,
+            configured,
+            available,
+            status: status_label(provider.enabled, configured, available),
+            last_checked_at: None,
+            admin_notes: notes,
+        }
+    }));
+
+    Ok(Json(AdminProviderStatusResponse { providers }))
+}
+
 fn validate_setting_key(key: &str) -> Result<(), AppError> {
     let allowed = [
         "allow_public_registration",
@@ -130,5 +276,176 @@ fn validate_setting_key(key: &str) -> Result<(), AppError> {
         Err(AppError::bad_request(format!(
             "{key} is not a supported runtime setting"
         )))
+    }
+}
+
+fn provider_status_item(
+    id: &str,
+    name: &str,
+    kind: &str,
+    enabled: bool,
+    configured: bool,
+    available: bool,
+    admin_notes: Vec<String>,
+) -> AdminProviderStatusDto {
+    AdminProviderStatusDto {
+        id: id.to_string(),
+        name: name.to_string(),
+        kind: kind.to_string(),
+        enabled,
+        configured,
+        available,
+        status: status_label(enabled, configured, available),
+        last_checked_at: None,
+        admin_notes,
+    }
+}
+
+fn status_label(enabled: bool, configured: bool, available: bool) -> String {
+    if !enabled {
+        "disabled"
+    } else if !configured {
+        "not configured"
+    } else if available {
+        "available"
+    } else {
+        "unavailable"
+    }
+    .to_string()
+}
+
+fn ai_configured(state: &AppState) -> bool {
+    match state.config.ai_provider_mode.as_str() {
+        "local" => true,
+        "custom" => state.config.ai_provider_endpoint.is_some(),
+        _ => false,
+    }
+}
+
+fn ai_notes(state: &AppState) -> Vec<String> {
+    if !state.config.features.ai_assist_enabled {
+        return vec!["AI_ASSIST_ENABLED is false.".to_string()];
+    }
+    match state.config.ai_provider_mode.as_str() {
+        "local" => vec!["Local AI provider mode is selected.".to_string()],
+        "custom" if state.config.ai_provider_endpoint.is_some() => {
+            vec!["Custom AI provider endpoint is configured.".to_string()]
+        }
+        "custom" => vec!["AI_PROVIDER_ENDPOINT is not configured.".to_string()],
+        "disabled" => vec!["AI_PROVIDER_MODE is disabled.".to_string()],
+        other => vec![format!("AI_PROVIDER_MODE '{other}' is not implemented.")],
+    }
+}
+
+fn themealdb_notes(state: &AppState) -> Vec<String> {
+    if !state.config.features.recipe_providers_enabled {
+        return vec!["RECIPE_PROVIDERS_ENABLED is false.".to_string()];
+    }
+    if state.config.themealdb_api_key.trim().is_empty() {
+        return vec!["THEMEALDB_API_KEY is not configured.".to_string()];
+    }
+    if state.config.themealdb_api_key == "1" {
+        return vec!["Using TheMealDB public test key.".to_string()];
+    }
+    vec!["THEMEALDB_API_KEY is configured.".to_string()]
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{extract::State, http::StatusCode};
+    use sqlx::postgres::PgPoolOptions;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::{
+        auth::UserDto,
+        config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY},
+    };
+
+    #[tokio::test]
+    async fn provider_status_rejects_non_admin_users() {
+        let state = test_state();
+        let auth = AuthenticatedUser {
+            user: UserDto {
+                id: Uuid::new_v4(),
+                email: "member@example.com".to_string(),
+                display_name: "Member".to_string(),
+                is_admin: false,
+                role: None,
+            },
+        };
+
+        let error = provider_status(State(state), auth)
+            .await
+            .expect_err("provider status should require admin access");
+
+        assert_eq!(error.status, StatusCode::FORBIDDEN);
+        assert_eq!(error.message, "admin access required");
+    }
+
+    #[tokio::test]
+    async fn provider_status_reports_expected_admin_providers() {
+        let state = test_state();
+        let auth = AuthenticatedUser {
+            user: UserDto {
+                id: Uuid::new_v4(),
+                email: "admin@example.com".to_string(),
+                display_name: "Admin".to_string(),
+                is_admin: true,
+                role: Some("admin".to_string()),
+            },
+        };
+
+        let response = provider_status(State(state), auth)
+            .await
+            .expect("admin provider status should succeed")
+            .0;
+        let provider_ids = response
+            .providers
+            .iter()
+            .map(|provider| provider.id.as_str())
+            .collect::<Vec<_>>();
+
+        assert!(provider_ids.contains(&"food_provider_open_food_facts"));
+        assert!(provider_ids.contains(&"themealdb"));
+        assert!(provider_ids.contains(&"ocr"));
+        assert!(provider_ids.contains(&"ai_provider"));
+        assert!(provider_ids.contains(&"mock"));
+        assert!(provider_ids.contains(&"garmin"));
+    }
+
+    fn test_state() -> AppState {
+        let pool = PgPoolOptions::new()
+            .connect_lazy("postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse")
+            .expect("test pool should be created lazily");
+        AppState::new(test_config(), pool).expect("test app state should be valid")
+    }
+
+    fn test_config() -> Config {
+        Config {
+            app_mode: "local".to_string(),
+            backend_host: "127.0.0.1".to_string(),
+            backend_port: 8080,
+            database_url: "postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse"
+                .to_string(),
+            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
+            jwt_secret: "test-secret".to_string(),
+            jwt_expiration_seconds: 3600,
+            run_migrations: false,
+            registration_mode: "first_user_then_invite".to_string(),
+            allow_public_registration: false,
+            features: FeatureFlags {
+                federation_enabled: false,
+                health_connect_enabled: true,
+                samsung_health_enabled: true,
+                garmin_enabled: false,
+                ocr_enabled: true,
+                ai_assist_enabled: false,
+                recipe_providers_enabled: true,
+            },
+            ai_provider_mode: "disabled".to_string(),
+            ai_provider_endpoint: None,
+            themealdb_api_key: "1".to_string(),
+        }
     }
 }

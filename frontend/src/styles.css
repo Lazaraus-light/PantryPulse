@@ -742,6 +742,18 @@ textarea {
   font-size: 13px;
 }
 
+.provider-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.provider-row .status-pill {
+  flex-shrink: 0;
+}
+
 .metric-card svg {
   color: var(--primary-accent);
 }
@@ -1038,6 +1050,7 @@ textarea {
 
 .recipe-ingredient-list,
 .recipe-grid,
+.recipe-suggestion-grid,
 .recipe-ingredients,
 .external-recipe-results {
   display: grid;
@@ -1073,10 +1086,29 @@ textarea {
   padding-left: 10px;
 }
 
+.recipe-editor-card {
+  border-left: 3px solid var(--accent-border);
+  padding-left: 10px;
+}
+
+.recipe-suggestion-card {
+  border-left: 3px solid var(--accent-border);
+  padding-left: 10px;
+}
+
+.recipe-suggestion-card.ready {
+  border-left-color: var(--good-border);
+}
+
 .recipe-card-heading,
 .recipe-actions {
   display: grid;
   gap: 10px;
+}
+
+.recipe-actions.single-action {
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: start;
 }
 
 .recipe-card-heading h3,
@@ -1110,6 +1142,40 @@ textarea {
   border-color: var(--good-border);
   background: var(--good-bg);
   color: var(--good-text);
+}
+
+.suggestion-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.suggestion-metrics span {
+  display: grid;
+  gap: 2px;
+  min-height: 46px;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.suggestion-metrics strong {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.suggestion-reasons {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .external-recipe-result {
@@ -1201,7 +1267,11 @@ button:disabled {
   }
 
   .recipe-actions {
-    grid-template-columns: minmax(140px, 1fr) minmax(90px, 0.5fr) auto;
+    grid-template-columns: minmax(140px, 1fr) minmax(90px, 0.5fr) auto auto;
     align-items: end;
+  }
+
+  .recipe-suggestion-card .recipe-actions {
+    grid-template-columns: minmax(140px, 1fr) auto;
   }
 }

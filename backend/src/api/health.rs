@@ -324,6 +324,13 @@ pub async fn create_sample(
     .await?
     .ok_or_else(|| AppError::conflict("health sample already exists"))?;
 
+    if let Some(provider) = provider_by_id(&state.config, &provider_id) {
+        let descriptor = provider.descriptor();
+        if descriptor.enabled && descriptor.id != "mock" {
+            upsert_connection(&state, auth.user.id, &descriptor, "connected").await?;
+        }
+    }
+
     Ok(Json(sample))
 }
 

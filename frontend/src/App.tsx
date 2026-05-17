@@ -10,10 +10,12 @@ import { TodayView } from "./pages/TodayPage";
 import { screenFromHash, type Screen } from "./routes/routes";
 import { api } from "./services/api";
 import type {
+  AdminProviderStatus,
   AdminSettings,
   AiStatus,
   DailyHealthResponse,
   DailyMealsResponse,
+  ExternalRecipeProvider,
   FederationStatus,
   Food,
   FoodEntryDraft,
@@ -35,11 +37,13 @@ export default function App() {
   const [foods, setFoods] = useState<Food[]>([]);
   const [healthDaily, setHealthDaily] = useState<DailyHealthResponse>(emptyHealth);
   const [healthProviders, setHealthProviders] = useState<HealthProvider[]>([]);
+  const [externalRecipeProviders, setExternalRecipeProviders] = useState<ExternalRecipeProvider[]>([]);
   const [drafts, setDrafts] = useState<FoodEntryDraft[]>([]);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [households, setHouseholds] = useState<Household[]>([]);
   const [federation, setFederation] = useState<FederationStatus | null>(null);
   const [adminSettings, setAdminSettings] = useState<AdminSettings | null>(null);
+  const [adminProviderStatus, setAdminProviderStatus] = useState<AdminProviderStatus[]>([]);
   const [serverStatus, setServerStatus] = useState<"checking" | "online" | "offline">("checking");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
@@ -108,21 +112,24 @@ export default function App() {
       setDaily(dailyMeals);
       setGoal(currentGoal);
       setFoods(foodList);
-      const [healthSummary, providerList, draftList, currentAiStatus, householdList] = await Promise.all([
+      const [healthSummary, providerList, recipeProviderList, draftList, currentAiStatus, householdList] = await Promise.all([
         api.dailyHealth(token),
         api.healthProviders(token),
+        api.externalRecipeProviders(token),
         api.ocrDrafts(token),
         api.aiStatus(token),
         api.households(token)
       ]);
       setHealthDaily(healthSummary);
       setHealthProviders(providerList);
+      setExternalRecipeProviders(recipeProviderList);
       setDrafts(draftList);
       setAiStatus(currentAiStatus);
       setHouseholds(householdList);
 
-      if (user?.role === "admin") {
+      if (user?.is_admin) {
         api.adminSettings(token).then(setAdminSettings).catch(() => undefined);
+        api.adminProviderStatus(token).then((response) => setAdminProviderStatus(response.providers)).catch(() => undefined);
       }
     } catch (error) {
       setNotice(messageFor(error));
@@ -145,11 +152,13 @@ export default function App() {
     setDaily(emptyDaily);
     setHealthDaily(emptyHealth);
     setHealthProviders([]);
+    setExternalRecipeProviders([]);
     setDrafts([]);
     setAiStatus(null);
     setHouseholds([]);
     setFoods([]);
     setAdminSettings(null);
+    setAdminProviderStatus([]);
   }
 
   function navigate(screen: Screen) {
@@ -196,6 +205,7 @@ export default function App() {
         <HealthView
           token={token}
           healthDaily={healthDaily}
+          isAdmin={user.is_admin}
           providers={healthProviders}
           onChanged={async (message) => {
             setNotice(message);
@@ -240,7 +250,9 @@ export default function App() {
       {screen === "settings" ? (
         <SettingsPage
           adminSettings={adminSettings}
+          adminProviderStatus={adminProviderStatus}
           aiStatus={aiStatus}
+          externalRecipeProviders={externalRecipeProviders}
           federation={federation}
           foods={foods}
           goal={goal}

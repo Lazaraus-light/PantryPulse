@@ -32,7 +32,7 @@ The Compose default `DATA_ENCRYPTION_KEY` is development-only. Production mode r
 
 ## Build
 
-The backend image uses `rust:1.88-bookworm` for compatibility with current Rust dependency editions.
+The backend image uses `rust:bookworm` for compatibility with current Rust dependency editions.
 
 ```sh
 docker compose build

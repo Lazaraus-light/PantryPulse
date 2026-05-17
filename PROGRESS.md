@@ -91,6 +91,8 @@
 - Added health provider descriptors for Mock, Health Connect, Samsung Health, and Garmin.
 - Added direct mock provider sync for local validation.
 - Added manual health sample import endpoint for bridge/export flows.
+- Added Android Samsung Health bridge scaffold for phone-side permissions, daily sample reads, and encrypted backend upload.
+- Mark Samsung Health bridge uploads as connected after successful backend sample insert.
 - Added daily health summary endpoint with decrypted totals.
 - Added frontend Health tab with provider status, mock sync, manual sample entry, daily totals, and sample list.
 - Updated OpenAPI annotations for health provider and sample endpoints.
@@ -99,7 +101,7 @@
 ### Remaining
 
 - Build the Android Health Connect bridge/export flow.
-- Build Samsung Health export/import compatibility flow.
+- Validate and harden Samsung Health bridge builds on a physical Android device.
 - Add Garmin OAuth, token encryption, and provider API sync.
 - Add provider-specific deduplication tests.
 - Add health trend analytics and sleep/intake/workout insights.
@@ -280,7 +282,7 @@
 
 ### Completed
 
-- Updated the backend Docker builder image to `rust:1.88-bookworm`.
+- Updated the backend Docker builder image to `rust:bookworm`.
 - Split `App.tsx` from a monolithic file into app orchestration plus page, layout, route, component, context, hook, feature, theme, and utility layers.
 - Added a persistent theme system with `system`, `light`, `dark`, and `oled` preferences.
 - Added CSS variable theme tokens for light, dark, and OLED dark modes.
@@ -493,9 +495,6 @@
 
 - Add provider trait/module split before adding a second provider.
 - Add provider-specific tests with mocked HTTP responses.
-- Add nutrition review/editing during external recipe import.
-- Add external recipe provider status to `Settings > Status`.
-- Add recipe suggestions based on pantry and goals.
 
 ### API Changes
 
@@ -519,6 +518,85 @@
 - `docker compose up -d` starts Postgres, backend, and frontend.
 - `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
 - `curl -k -I https://127.0.0.1:3443` returns `200`.
+
+## Admin Status Role Cleanup
+
+### Completed
+
+- Replaced user-facing first-user-admin registration wording with `User registration` and `Create account`.
+- Changed authenticated user responses to expose `is_admin` and omit the raw role string for non-admin users.
+- Removed normal-user role visibility from profile and status screens.
+- Hid the `Settings > Admin` tab for non-admin users.
+- Moved technical provider status out of the Health screen; Health now shows user-friendly connection prompts and health samples.
+- Added reusable provider status UI for `Settings > Status` and `Settings > Admin`.
+- Added admin-only provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers.
+- Added frontend tests for non-admin role hiding and admin-only provider status rendering.
+- Added Playwright E2E coverage for non-admin Settings privacy, admin provider details, normal Status summaries, and Health connection copy.
+- Added backend tests for user role serialization, admin permission checks, and `/api/admin/provider-status`.
+- Updated API, architecture, security, README, changelog, and progress documentation.
+
+### Remaining
+
+- Continue Phase 8 beyond saved-recipe suggestions with richer nutrition editing and future meal planning.
+
+### API Changes
+
+- Added `GET /api/admin/provider-status`.
+- Updated authenticated user JSON to include `is_admin`; raw `role` is serialized only for admin users.
+
+### Verification
+
+- `npm run build` succeeds for the frontend.
+- `npm run test` passes 10 frontend tests.
+- `npm run test:e2e` passes 4 Chromium E2E tests.
+- `docker run ... cargo test` passes 9 backend unit tests.
+- `git diff --check` passes.
+- `docker compose config --quiet` succeeds.
+- `docker compose build backend frontend` succeeds.
+- `docker compose up -d` starts Postgres, backend, and frontend.
+- `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
+- `curl -k -I https://127.0.0.1:3443` returns `200`.
+- `curl http://127.0.0.1:8080/api/admin/provider-status` without a token returns `missing authorization header`.
+
+## Phase 8 Pantry And Goal-Aware Recipe Suggestions
+
+### Completed
+
+- Added `GET /api/recipes/suggestions` for authenticated saved-recipe suggestions.
+- Suggestions score accessible encrypted recipes against current pantry coverage and the user's active calorie/macro goal.
+- Suggestions return a suggested serving size, pantry score, goal score, total score, reasons, and missing ingredients for the suggested serving.
+- Reused existing pantry availability, recipe logging, and missing-ingredient shopping list flows.
+- Added `Settings > Recipes` Suggestions UI with log-suggested and add-missing actions.
+- Added saved recipe editing for nutrition, servings, visibility, ingredients, and instructions.
+- Added reviewed nutrition, ingredient, and instruction fields to external recipe import before encrypted recipe save.
+- Extended `POST /api/recipes/external/{provider}/{external_id}/import` with optional reviewed recipe fields.
+- Added backend and frontend regression tests for reviewed import and recipe editing.
+- Updated OpenAPI registration, API docs, architecture, security notes, README, changelog, and progress documentation.
+
+### Remaining
+
+- Add broader meal-plan generation across multiple days and meals.
+- Add backend authorization tests with real private/household recipe fixtures.
+- Add frontend tests for suggestion rendering and suggested-serving actions.
+- Add unit conversion so pantry scoring handles compatible units beyond exact unit strings.
+
+### API Changes
+
+- Added `GET /api/recipes/suggestions`.
+- Extended `POST /api/recipes/external/{provider}/{external_id}/import` to accept reviewed servings, nutrition, ingredients, and instructions.
+
+### Verification
+
+- `npm run build` succeeds for the frontend.
+- `npm run test` passes 12 frontend tests.
+- `npm run test:e2e` passes 4 Chromium E2E tests when allowed to bind the Playwright dev server to localhost.
+- `docker run ... cargo test` passes 14 backend unit tests.
+- `git diff --check` passes.
+- `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
+- `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
+- `curl -k -I https://127.0.0.1:3443` returns `200`.
+- `curl http://127.0.0.1:8080/api/recipes/suggestions` without a token returns `401`.
+- `cargo fmt --check` in a temporary Rust container reports existing formatting drift across backend files; no whole-backend formatting rewrite was applied in this feature pass.
 
 ## Pantry Foundation
 

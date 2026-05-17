@@ -8,17 +8,19 @@ import { PantryView } from "../features/pantry/PantryView";
 import { RecipesView } from "../features/recipes/RecipesView";
 import { ShoppingListsView } from "../features/shopping/ShoppingListsView";
 import { StatusView } from "../features/status/StatusView";
-import type { AdminSettings, AiStatus, FederationStatus, Food, Goal, HealthProvider, Household, User } from "../types";
+import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthProvider, Household, User } from "../types";
 
 type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "status" | "admin" | "data";
 
 export function SettingsPage({
   adminSettings,
+  adminProviderStatus,
   federation,
   foods,
   goal,
   households,
   aiStatus,
+  externalRecipeProviders,
   healthProviders,
   serverStatus,
   token,
@@ -30,7 +32,9 @@ export function SettingsPage({
   onSignOut
 }: {
   adminSettings: AdminSettings | null;
+  adminProviderStatus: AdminProviderStatus[];
   aiStatus: AiStatus | null;
+  externalRecipeProviders: ExternalRecipeProvider[];
   federation: FederationStatus | null;
   foods: Food[];
   goal: Goal;
@@ -46,6 +50,7 @@ export function SettingsPage({
   onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>("profile");
+  const isAdmin = user.is_admin;
 
   return (
     <section className="view-stack">
@@ -87,10 +92,12 @@ export function SettingsPage({
             <Shield size={16} />
             Status
           </button>
-          <button className={tab === "admin" ? "active" : ""} onClick={() => setTab("admin")} type="button">
-            <Settings size={16} />
-            Admin
-          </button>
+          {isAdmin ? (
+            <button className={tab === "admin" ? "active" : ""} onClick={() => setTab("admin")} type="button">
+              <Settings size={16} />
+              Admin
+            </button>
+          ) : null}
           <button className={tab === "data" ? "active" : ""} onClick={() => setTab("data")} type="button">
             <Database size={16} />
             Data
@@ -107,7 +114,6 @@ export function SettingsPage({
           <dl className="settings-list">
             <div><dt>Email</dt><dd>{user.email}</dd></div>
             <div><dt>Name</dt><dd>{user.display_name}</dd></div>
-            <div><dt>Role</dt><dd>{user.role}</dd></div>
           </dl>
           <button className="secondary-button settings-action" onClick={onSignOut} type="button">
             <LogOut size={18} />
@@ -177,7 +183,9 @@ export function SettingsPage({
       {tab === "status" ? (
         <StatusView
           adminSettings={adminSettings}
+          adminProviderStatus={adminProviderStatus}
           aiStatus={aiStatus}
+          externalRecipeProviders={externalRecipeProviders}
           federation={federation}
           healthProviders={healthProviders}
           onRefresh={onRefresh}
@@ -186,10 +194,11 @@ export function SettingsPage({
         />
       ) : null}
 
-      {tab === "admin" ? (
+      {tab === "admin" && isAdmin ? (
         <AdminView
           user={user}
           adminSettings={adminSettings}
+          adminProviderStatus={adminProviderStatus}
           federation={federation}
         />
       ) : null}

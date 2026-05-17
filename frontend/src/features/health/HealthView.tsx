@@ -1,7 +1,7 @@
 import { Activity, Plus } from "lucide-react";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { MetricCard, StatusPill } from "../../components/ui";
+import { MetricCard } from "../../components/ui";
 import { api } from "../../services/api";
 import type { DailyHealthResponse, HealthProvider } from "../../types";
 import { defaultUnitForKind, formatTime, round } from "../../utils/format";
@@ -9,12 +9,14 @@ import { defaultUnitForKind, formatTime, round } from "../../utils/format";
 export function HealthView({
   token,
   healthDaily,
+  isAdmin,
   providers,
   onChanged,
   onError
 }: {
   token: string;
   healthDaily: DailyHealthResponse;
+  isAdmin: boolean;
   providers: HealthProvider[];
   onChanged: (message: string) => Promise<void>;
   onError: (error: unknown) => void;
@@ -24,6 +26,9 @@ export function HealthView({
   const [unit, setUnit] = useState("count");
   const [providerId, setProviderId] = useState("manual");
   const [busy, setBusy] = useState(false);
+  const sampleProviderOptions = isAdmin ? providers : providers.filter((provider) => provider.id !== "mock");
+  const connectionProviders = providers.filter((provider) => provider.id !== "mock");
+  const canSyncMock = isAdmin && providers.some((provider) => provider.id === "mock" && provider.supports_sync);
 
   async function syncMock() {
     setBusy(true);
@@ -66,31 +71,34 @@ export function HealthView({
 
       <section className="panel">
         <div className="section-heading">
-          <h2>Providers</h2>
-          <button className="text-button inline" disabled={busy} onClick={syncMock} type="button">
-            Sync mock
-          </button>
+          <h2>Connections</h2>
+          <span>{connectionProviders.length} providers</span>
         </div>
         <div className="provider-grid">
-          {providers.map((provider) => (
-            <article className="provider-row" key={provider.id}>
-              <div>
-                <strong>{provider.display_name}</strong>
-                <span>{provider.connection_mode.replace(/_/g, " ")} · {provider.status}</span>
-              </div>
-              <StatusPill
-                label={provider.enabled ? (provider.supports_sync ? "sync" : "bridge") : "off"}
-                tone={provider.enabled ? "good" : "neutral"}
-              />
-            </article>
-          ))}
+          {connectionProviders.map((provider) => {
+            const connected = provider.status === "connected" || Boolean(provider.last_synced_at);
+            return (
+              <article className="provider-row" key={provider.id}>
+                <div>
+                  <strong>{provider.display_name}</strong>
+                  <span>{provider.display_name} is {connected ? "connected" : "not connected"}.</span>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
       <section className="panel">
         <div className="section-heading">
           <h2>Add sample</h2>
-          <Activity size={20} />
+          {canSyncMock ? (
+            <button className="text-button inline" disabled={busy} onClick={syncMock} type="button">
+              Sync demo data
+            </button>
+          ) : (
+            <Activity size={20} />
+          )}
         </div>
         <form className="form-grid" onSubmit={submit}>
           <div className="number-grid">
@@ -113,7 +121,7 @@ export function HealthView({
               Provider
               <select value={providerId} onChange={(event) => setProviderId(event.target.value)}>
                 <option value="manual">Manual</option>
-                {providers.map((provider) => (
+                {sampleProviderOptions.map((provider) => (
                   <option key={provider.id} value={provider.id}>
                     {provider.display_name}
                   </option>

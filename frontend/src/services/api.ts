@@ -1,4 +1,5 @@
 import type {
+  AdminProviderStatusResponse,
   AdminSettings,
   AiStatus,
   AuthResponse,
@@ -26,6 +27,7 @@ import type {
   Recipe,
   ImportExternalRecipeResponse,
   RecipeLogResponse,
+  RecipeSuggestion,
   RecipeShoppingListResponse,
   ShoppingList,
   SyncHealthResponse,
@@ -277,6 +279,8 @@ export const api = {
     request<void>(`/pantry/${itemId}`, { method: "DELETE" }, token),
   recipes: (token: string) =>
     request<Recipe[]>("/recipes", {}, token),
+  recipeSuggestions: (token: string) =>
+    request<RecipeSuggestion[]>("/recipes/suggestions", {}, token),
   createRecipe: (token: string, payload: JsonBody) =>
     request<Recipe>("/recipes", {
       method: "POST",
@@ -323,5 +327,7 @@ export const api = {
       token
     ),
   adminSettings: (token: string) =>
-    request<AdminSettings>("/admin/settings", {}, token)
+    request<AdminSettings>("/admin/settings", {}, token),
+  adminProviderStatus: (token: string) =>
+    request<AdminProviderStatusResponse>("/admin/provider-status", {}, token)
 };

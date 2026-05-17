@@ -1,6 +1,6 @@
 # PantryPulse
 
-PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-user-admin registration, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, and mock sync. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated frontend now uses Today/Health/+/Diary/Settings navigation, calorie-percentage macro targets, a unified quick-add flow, persisted favorite foods, browser barcode scanning, local Tesseract OCR nutrition scanning, encrypted private/household shopping lists, pantry inventory, pantry-aware recipes, TheMealDB recipe import, a dedicated Status settings area, and persistent light/dark/OLED/system themes.
+PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-account admin setup, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, mock sync, and an Android Samsung Health bridge scaffold. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated frontend now uses Today/Health/+/Diary/Settings navigation, calorie-percentage macro targets, a unified quick-add flow, persisted favorite foods, browser barcode scanning, local Tesseract OCR nutrition scanning, encrypted private/household shopping lists, pantry inventory, pantry-aware recipes, reviewed TheMealDB recipe import, pantry and goal-aware recipe suggestions, recipe nutrition editing, a dedicated Status settings area, admin-only provider diagnostics, and persistent light/dark/OLED/system themes.
 
 ## Quick Start With Docker
 
@@ -56,10 +56,21 @@ JWT_SECRET=dev-secret-change-me \
 cargo run
 ```
 
+Frontend verification commands:
+
+```sh
+cd frontend
+npx playwright install chromium
+npm run test
+npm run test:e2e
+npm run build
+```
+
 ## Repository Layout
 
 - `backend/`: Rust Axum API and SQLx migrations
 - `frontend/`: React/Vite PWA frontend with feature-oriented `components/`, `pages/`, `layouts/`, `contexts/`, `routes/`, `hooks/`, `themes/`, and `features/` folders
+- `mobile/android-samsung-health-bridge/`: Android bridge app that reads Samsung Health SDK data and uploads selected samples through `/api/health/samples`
 - `docker-compose.yml`: self-hostable app stack
 - `.env.example`: runtime configuration template
 - `PantryPulse_Project_Blueprint.md`: source blueprint

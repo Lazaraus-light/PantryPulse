@@ -208,7 +208,7 @@ pub fn provider_descriptors(config: &Config) -> Vec<HealthProviderDescriptor> {
             display_name: "Samsung Health",
             enabled: config.features.samsung_health_enabled,
             configured: false,
-            connection_mode: "manual_export_bridge",
+            connection_mode: "android_bridge",
             supports_sync: false,
             capabilities: vec![
                 "steps",
@@ -216,8 +216,9 @@ pub fn provider_descriptors(config: &Config) -> Vec<HealthProviderDescriptor> {
                 "weight",
                 "calories_burned",
                 "sleep_minutes",
+                "body_fat_percent",
             ],
-            privacy_note: "Planned through user-confirmed export/import or a local bridge.",
+            privacy_note: "Requires the Android Samsung Health bridge; selected samples are uploaded only after user permission.",
         },
         HealthProviderDescriptor {
             id: "garmin",

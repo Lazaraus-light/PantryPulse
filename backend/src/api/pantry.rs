@@ -573,7 +573,7 @@ struct PantryWorkingItem {
     private: PantryItemPrivateData,
 }
 
-fn pantry_availability_from_items(
+pub fn pantry_availability_from_items(
     items: &[PantryItemDto],
     need: &PantryNeed,
     scale: f64,

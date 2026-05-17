@@ -7,6 +7,10 @@ target/
 *.log
 .DS_Store
 coverage/
+test-results/
+playwright-report/
 .vscode/
 .idea/
-
+mobile/**/.gradle/
+mobile/**/build/
+mobile/**/local.properties

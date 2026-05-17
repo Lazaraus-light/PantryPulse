@@ -6,16 +6,19 @@ use axum::{
 use chrono::{DateTime, Utc};
 use reqwest::header::USER_AGENT;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
     api::{
         foods::accessible_food,
+        goals::{ensure_goal, GoalDto},
         meals::{create_meal_log_for_user, CreateMealLogEntry, MealLogDto},
         pantry::{
-            consume_pantry_for_user, pantry_availability_for_needs,
-            PantryConsumptionDto, PantryIngredientAvailability, PantryNeed,
+            accessible_pantry_items_for_user, consume_pantry_for_user,
+            pantry_availability_for_needs, pantry_availability_from_items,
+            PantryConsumptionDto, PantryIngredientAvailability, PantryItemDto, PantryNeed,
         },
         shopping_lists::{
             add_shopping_list_item_for_user, create_shopping_list_for_user,
@@ -31,6 +34,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_recipes).post(create_recipe))
+        .route("/suggestions", get(suggest_recipes))
         .route("/external/providers", get(list_external_recipe_providers))
         .route("/external/search", get(search_external_recipes))
         .route(
@@ -119,6 +123,14 @@ pub struct ExternalRecipeSearchQuery {
 pub struct ImportExternalRecipeRequest {
     pub household_id: Option<Uuid>,
     pub visibility: Option<String>,
+    pub servings: Option<f64>,
+    pub calories_per_serving: Option<f64>,
+    pub protein_g: Option<f64>,
+    pub carbs_g: Option<f64>,
+    pub fat_g: Option<f64>,
+    pub fiber_g: Option<f64>,
+    pub ingredients: Option<Vec<RecipeIngredientInput>>,
+    pub instructions: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Serialize, ToSchema)]
@@ -228,6 +240,17 @@ pub struct RecipeShoppingListResponse {
     pub added_items: Vec<MissingIngredientDto>,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RecipeSuggestionDto {
+    pub recipe: RecipeDto,
+    pub pantry_score: f64,
+    pub goal_score: f64,
+    pub total_score: f64,
+    pub suggested_serving_multiplier: f64,
+    pub missing_ingredients: Vec<MissingIngredientDto>,
+    pub reasons: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct RecipePrivateData {
     name: String,
@@ -279,27 +302,7 @@ pub async fn list_recipes(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<Vec<RecipeDto>>, AppError> {
-    let rows = sqlx::query_as::<_, RecipeRecord>(
-        r#"
-        SELECT id, household_id, visibility, status, recipe_ciphertext, created_at, updated_at
-        FROM recipes
-        WHERE status = 'active'
-          AND (
-            user_id = $1
-            OR (
-              visibility = 'household'
-              AND household_id IN (
-                SELECT household_id FROM household_members WHERE user_id = $1
-              )
-            )
-          )
-        ORDER BY updated_at DESC
-        LIMIT 100
-        "#,
-    )
-    .bind(auth.user.id)
-    .fetch_all(&state.pool)
-    .await?;
+    let rows = accessible_recipe_records(&state, auth.user.id, 100).await?;
 
     let mut recipes = Vec::with_capacity(rows.len());
     for row in rows {
@@ -307,6 +310,37 @@ pub async fn list_recipes(
     }
 
     Ok(Json(recipes))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/recipes/suggestions",
+    tag = "recipes",
+    responses((status = 200, body = [RecipeSuggestionDto]), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn suggest_recipes(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<Vec<RecipeSuggestionDto>>, AppError> {
+    let goal = ensure_goal(&state, auth.user.id).await?;
+    let pantry_items = accessible_pantry_items_for_user(&state, auth.user.id).await?;
+    let rows = accessible_recipe_records(&state, auth.user.id, 100).await?;
+    let mut suggestions = Vec::with_capacity(rows.len());
+
+    for row in rows {
+        suggestions.push(recipe_suggestion_for_record(&state, &pantry_items, &goal, row)?);
+    }
+
+    suggestions.sort_by(|left, right| {
+        right
+            .total_score
+            .partial_cmp(&left.total_score)
+            .unwrap_or(Ordering::Equal)
+    });
+    suggestions.truncate(8);
+
+    Ok(Json(suggestions))
 }
 
 #[utoipa::path(
@@ -704,6 +738,72 @@ pub async fn add_missing_ingredients_to_shopping_list(
     }))
 }
 
+async fn accessible_recipe_records(
+    state: &AppState,
+    user_id: Uuid,
+    limit: i64,
+) -> Result<Vec<RecipeRecord>, AppError> {
+    sqlx::query_as::<_, RecipeRecord>(
+        r#"
+        SELECT id, household_id, visibility, status, recipe_ciphertext, created_at, updated_at
+        FROM recipes
+        WHERE status = 'active'
+          AND (
+            user_id = $1
+            OR (
+              visibility = 'household'
+              AND household_id IN (
+                SELECT household_id FROM household_members WHERE user_id = $1
+              )
+            )
+          )
+        ORDER BY updated_at DESC
+        LIMIT $2
+        "#,
+    )
+    .bind(user_id)
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(AppError::from)
+}
+
+fn recipe_suggestion_for_record(
+    state: &AppState,
+    pantry_items: &[PantryItemDto],
+    goal: &GoalDto,
+    row: RecipeRecord,
+) -> Result<RecipeSuggestionDto, AppError> {
+    let private = row.decrypt_private(state)?;
+    let needs = recipe_needs(&private.ingredients);
+    let full_availability = availability_for_needs_from_items(pantry_items, &needs);
+    let suggested_serving_multiplier = suggested_serving_multiplier(&private, goal);
+    let serving_scale = suggested_serving_multiplier / private.servings.max(0.1);
+    let serving_needs = scaled_needs(&private.ingredients, serving_scale);
+    let serving_availability = availability_for_needs_from_items(pantry_items, &serving_needs);
+    let missing_ingredients = missing_ingredients(&serving_needs, &serving_availability);
+    let pantry_score = round_score(score_pantry_availability(&serving_availability));
+    let goal_score = round_score(score_goal_fit(&private, goal, suggested_serving_multiplier));
+    let total_score = round_score((pantry_score * 0.65) + (goal_score * 0.35));
+    let reasons = recipe_suggestion_reasons(
+        &missing_ingredients,
+        pantry_score,
+        goal_score,
+        suggested_serving_multiplier,
+    );
+    let recipe = recipe_dto(row, private, full_availability);
+
+    Ok(RecipeSuggestionDto {
+        recipe,
+        pantry_score,
+        goal_score,
+        total_score,
+        suggested_serving_multiplier,
+        missing_ingredients,
+        reasons,
+    })
+}
+
 async fn fetch_recipe(
     state: &AppState,
     user_id: Uuid,
@@ -787,6 +887,127 @@ fn recipe_dto(
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
+}
+
+fn availability_for_needs_from_items(
+    pantry_items: &[PantryItemDto],
+    needs: &[PantryNeed],
+) -> Vec<PantryIngredientAvailability> {
+    needs
+        .iter()
+        .map(|need| pantry_availability_from_items(pantry_items, need, 1.0))
+        .collect()
+}
+
+fn score_pantry_availability(availability: &[PantryIngredientAvailability]) -> f64 {
+    if availability.is_empty() {
+        return 0.0;
+    }
+
+    let points = availability
+        .iter()
+        .map(|item| {
+            if item.has_enough {
+                1.0
+            } else if item.has_item {
+                0.4
+            } else {
+                0.0
+            }
+        })
+        .sum::<f64>();
+
+    (points / availability.len() as f64) * 100.0
+}
+
+fn suggested_serving_multiplier(private: &RecipePrivateData, goal: &GoalDto) -> f64 {
+    if private.calories_per_serving <= 0.0 {
+        return 1.0_f64.min(private.servings.max(0.1));
+    }
+
+    let target_servings = meal_target(goal.target_calories) / private.calories_per_serving;
+    let upper = private.servings.max(0.1).min(2.0);
+    let lower = 0.5_f64.min(upper);
+    round_to_quarter(target_servings.clamp(lower, upper)).max(0.1)
+}
+
+fn score_goal_fit(private: &RecipePrivateData, goal: &GoalDto, serving_multiplier: f64) -> f64 {
+    let calories = private.calories_per_serving * serving_multiplier;
+    let protein = private.protein_g * serving_multiplier;
+    let carbs = private.carbs_g * serving_multiplier;
+    let fat = private.fat_g * serving_multiplier;
+    let fiber = private.fiber_g * serving_multiplier;
+
+    let score = (score_component(calories, meal_target(goal.target_calories)) * 0.45)
+        + (score_component(protein, meal_target(goal.protein_g)) * 0.20)
+        + (score_component(carbs, meal_target(goal.carbs_g)) * 0.15)
+        + (score_component(fat, meal_target(goal.fat_g)) * 0.15)
+        + (score_component(fiber, meal_target(goal.fiber_g)) * 0.05);
+
+    score.clamp(0.0, 100.0)
+}
+
+fn score_component(value: f64, target: f64) -> f64 {
+    if target <= 0.000_001 {
+        return if value <= 0.000_001 { 100.0 } else { 0.0 };
+    }
+
+    let deviation = ((value - target).abs() / target).min(1.0);
+    100.0 * (1.0 - deviation)
+}
+
+fn meal_target(daily_target: f64) -> f64 {
+    (daily_target.max(0.0) * 0.33).max(0.0)
+}
+
+fn round_to_quarter(value: f64) -> f64 {
+    (value * 4.0).round() / 4.0
+}
+
+fn round_score(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+fn recipe_suggestion_reasons(
+    missing: &[MissingIngredientDto],
+    pantry_score: f64,
+    goal_score: f64,
+    suggested_serving_multiplier: f64,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if missing.is_empty() {
+        reasons.push("All ingredients are available for the suggested serving.".to_string());
+    } else {
+        reasons.push(format!(
+            "{} ingredient{} need shopping for the suggested serving.",
+            missing.len(),
+            if missing.len() == 1 { "" } else { "s" }
+        ));
+    }
+
+    if pantry_score >= 80.0 {
+        reasons.push("Pantry coverage is high.".to_string());
+    }
+
+    reasons.push(if goal_score >= 80.0 {
+        "Strong fit for current nutrition goals.".to_string()
+    } else if goal_score >= 60.0 {
+        "Reasonable fit for current nutrition goals.".to_string()
+    } else {
+        "Looser fit for current nutrition goals.".to_string()
+    });
+
+    let rounded_serving = (suggested_serving_multiplier * 100.0).round() / 100.0;
+    reasons.push(format!(
+        "Suggested serving: {rounded_serving} serving{}.",
+        if (rounded_serving - 1.0).abs() < 0.000_001 {
+            ""
+        } else {
+            "s"
+        }
+    ));
+
+    reasons
 }
 
 async fn ensure_recipe_access(
@@ -978,6 +1199,18 @@ fn external_recipe_to_create_request(
     external: &ExternalRecipeDetailDto,
     payload: ImportExternalRecipeRequest,
 ) -> CreateUserRecipeRequest {
+    let ImportExternalRecipeRequest {
+        household_id,
+        visibility,
+        servings,
+        calories_per_serving,
+        protein_g,
+        carbs_g,
+        fat_g,
+        fiber_g,
+        ingredients,
+        instructions,
+    } = payload;
     let mut description_parts = vec![format!("Imported from {}", external.provider)];
     if let Some(category) = &external.category {
         description_parts.push(format!("Category: {category}"));
@@ -988,33 +1221,34 @@ fn external_recipe_to_create_request(
     if let Some(source_url) = &external.source_url {
         description_parts.push(format!("Source: {source_url}"));
     }
+    let external_ingredients = external
+        .ingredients
+        .iter()
+        .map(|ingredient| {
+            let (quantity, quantity_unit) = parse_external_measure(ingredient.measure.as_deref());
+            RecipeIngredientInput {
+                food_id: None,
+                name: ingredient.name.clone(),
+                quantity,
+                quantity_unit,
+                notes: ingredient.measure.clone(),
+            }
+        })
+        .collect();
 
     CreateUserRecipeRequest {
         name: external.name.clone(),
         description: Some(description_parts.join("\n")),
-        servings: 1.0,
-        calories_per_serving: 0.0,
-        protein_g: 0.0,
-        carbs_g: 0.0,
-        fat_g: 0.0,
-        fiber_g: Some(0.0),
-        ingredients: external
-            .ingredients
-            .iter()
-            .map(|ingredient| {
-                let (quantity, quantity_unit) = parse_external_measure(ingredient.measure.as_deref());
-                RecipeIngredientInput {
-                    food_id: None,
-                    name: ingredient.name.clone(),
-                    quantity,
-                    quantity_unit,
-                    notes: ingredient.measure.clone(),
-                }
-            })
-            .collect(),
-        instructions: external.instructions.clone(),
-        household_id: payload.household_id,
-        visibility: payload.visibility,
+        servings: servings.unwrap_or(1.0),
+        calories_per_serving: calories_per_serving.unwrap_or(0.0),
+        protein_g: protein_g.unwrap_or(0.0),
+        carbs_g: carbs_g.unwrap_or(0.0),
+        fat_g: fat_g.unwrap_or(0.0),
+        fiber_g: Some(fiber_g.unwrap_or(0.0)),
+        ingredients: ingredients.unwrap_or(external_ingredients),
+        instructions: instructions.unwrap_or_else(|| external.instructions.clone()),
+        household_id,
+        visibility,
     }
 }
 
@@ -1363,5 +1597,135 @@ fn clean_status(value: &str) -> Result<String, AppError> {
         Ok(value)
     } else {
         Err(AppError::bad_request("status must be active or archived"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_goal() -> GoalDto {
+        GoalDto {
+            id: Uuid::new_v4(),
+            target_calories: 2400.0,
+            protein_g: 150.0,
+            carbs_g: 250.0,
+            fat_g: 80.0,
+            fiber_g: 30.0,
+            step_goal: 8000,
+            goal_type: "maintenance".to_string(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    fn test_recipe(calories: f64, servings: f64) -> RecipePrivateData {
+        RecipePrivateData {
+            name: "Test recipe".to_string(),
+            description: None,
+            servings,
+            calories_per_serving: calories,
+            protein_g: 50.0,
+            carbs_g: 82.5,
+            fat_g: 26.4,
+            fiber_g: 9.9,
+            ingredients: vec![],
+            instructions: vec![],
+        }
+    }
+
+    #[test]
+    fn suggested_serving_scales_toward_meal_calorie_target() {
+        let serving = suggested_serving_multiplier(&test_recipe(400.0, 6.0), &test_goal());
+
+        assert_eq!(serving, 2.0);
+    }
+
+    #[test]
+    fn suggested_serving_does_not_exceed_recipe_servings() {
+        let serving = suggested_serving_multiplier(&test_recipe(100.0, 1.0), &test_goal());
+
+        assert_eq!(serving, 1.0);
+    }
+
+    #[test]
+    fn goal_fit_scores_recipe_macros_against_one_third_of_daily_goal() {
+        let goal = test_goal();
+        let matching_recipe = test_recipe(792.0, 4.0);
+        let low_recipe = test_recipe(100.0, 4.0);
+
+        assert!(score_goal_fit(&matching_recipe, &goal, 1.0) > 99.0);
+        assert!(score_goal_fit(&low_recipe, &goal, 1.0) < 70.0);
+    }
+
+    #[test]
+    fn pantry_score_gives_partial_credit_for_present_but_insufficient_items() {
+        let score = score_pantry_availability(&[
+            PantryIngredientAvailability {
+                has_item: true,
+                has_enough: true,
+                available_quantity: Some(2.0),
+                pantry_item_ids: vec![Uuid::new_v4()],
+            },
+            PantryIngredientAvailability {
+                has_item: true,
+                has_enough: false,
+                available_quantity: Some(0.5),
+                pantry_item_ids: vec![Uuid::new_v4()],
+            },
+            PantryIngredientAvailability {
+                has_item: false,
+                has_enough: false,
+                available_quantity: None,
+                pantry_item_ids: vec![],
+            },
+        ]);
+
+        assert!((score - 46.666).abs() < 0.01);
+    }
+
+    #[test]
+    fn external_recipe_import_uses_reviewed_recipe_fields() {
+        let request = external_recipe_to_create_request(
+            &ExternalRecipeDetailDto {
+                provider: "themealdb".to_string(),
+                external_id: "52772".to_string(),
+                name: "Teriyaki Chicken".to_string(),
+                category: Some("Chicken".to_string()),
+                area: Some("Japanese".to_string()),
+                instructions: vec!["Cook chicken".to_string()],
+                ingredients: vec![ExternalRecipeIngredientDto {
+                    name: "Chicken".to_string(),
+                    measure: Some("500 g".to_string()),
+                }],
+                thumbnail_url: None,
+                source_url: Some("https://example.test/recipe".to_string()),
+                youtube_url: None,
+            },
+            ImportExternalRecipeRequest {
+                household_id: None,
+                visibility: Some("private".to_string()),
+                servings: Some(4.0),
+                calories_per_serving: Some(420.0),
+                protein_g: Some(34.0),
+                carbs_g: Some(22.0),
+                fat_g: Some(18.0),
+                fiber_g: Some(2.0),
+                ingredients: Some(vec![RecipeIngredientInput {
+                    food_id: None,
+                    name: "Chicken thigh".to_string(),
+                    quantity: Some(600.0),
+                    quantity_unit: Some("g".to_string()),
+                    notes: Some("trimmed".to_string()),
+                }]),
+                instructions: Some(vec!["Cook reviewed recipe".to_string()]),
+            },
+        );
+
+        assert_eq!(request.name, "Teriyaki Chicken");
+        assert_eq!(request.servings, 4.0);
+        assert_eq!(request.calories_per_serving, 420.0);
+        assert_eq!(request.protein_g, 34.0);
+        assert_eq!(request.ingredients[0].name, "Chicken thigh");
+        assert_eq!(request.instructions, vec!["Cook reviewed recipe".to_string()]);
     }
 }

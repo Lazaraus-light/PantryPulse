@@ -27,7 +27,9 @@ pub struct UserDto {
     pub id: Uuid,
     pub email: String,
     pub display_name: String,
-    pub role: String,
+    pub is_admin: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -73,11 +75,13 @@ impl EncryptedUserRecord {
 
 impl From<UserRecord> for UserDto {
     fn from(value: UserRecord) -> Self {
+        let is_admin = value.role == "admin";
         Self {
             id: value.id,
             email: value.email,
             display_name: value.display_name,
-            role: value.role,
+            is_admin,
+            role: is_admin.then_some(value.role),
         }
     }
 }
@@ -89,7 +93,7 @@ pub struct AuthenticatedUser {
 
 impl AuthenticatedUser {
     pub fn require_admin(&self) -> Result<(), AppError> {
-        if self.user.role == "admin" {
+        if self.user.is_admin {
             Ok(())
         } else {
             Err(AppError::forbidden("admin access required"))
@@ -154,7 +158,7 @@ pub fn create_token(user: &UserDto, state: &AppState) -> Result<String, AppError
     let expires_at = Utc::now() + Duration::seconds(state.config.jwt_expiration_seconds);
     let claims = Claims {
         sub: user.id.to_string(),
-        role: user.role.clone(),
+        role: if user.is_admin { "admin" } else { "member" }.to_string(),
         exp: expires_at.timestamp() as usize,
     };
 
@@ -190,4 +194,53 @@ pub async fn find_user_by_id(state: &AppState, user_id: Uuid) -> Result<UserReco
     .ok_or_else(|| AppError::unauthorized("user not found"))?;
 
     user.decrypt(&state.crypto)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn user_dto_omits_raw_role_for_non_admin_users() {
+        let dto: UserDto = user_record("member").into();
+        let value = serde_json::to_value(&dto).expect("user dto should serialize");
+
+        assert_eq!(value["is_admin"], json!(false));
+        assert!(value.get("role").is_none());
+    }
+
+    #[test]
+    fn user_dto_includes_raw_role_for_admin_users() {
+        let dto: UserDto = user_record("admin").into();
+        let value = serde_json::to_value(&dto).expect("user dto should serialize");
+
+        assert_eq!(value["is_admin"], json!(true));
+        assert_eq!(value["role"], json!("admin"));
+    }
+
+    #[test]
+    fn require_admin_rejects_non_admin_users() {
+        let auth = AuthenticatedUser {
+            user: user_record("member").into(),
+        };
+
+        let error = auth.require_admin().expect_err("member should be rejected");
+
+        assert_eq!(error.status, StatusCode::FORBIDDEN);
+        assert_eq!(error.message, "admin access required");
+    }
+
+    fn user_record(role: &str) -> UserRecord {
+        UserRecord {
+            id: Uuid::new_v4(),
+            email: "user@example.com".to_string(),
+            display_name: "Test User".to_string(),
+            password_hash: "hash".to_string(),
+            role: role.to_string(),
+            is_active: true,
+        }
+    }
 }

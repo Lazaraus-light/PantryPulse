@@ -1,8 +1,8 @@
-import { BookOpen, CheckCircle2, Download, Plus, Search, ShoppingCart, Trash2, Utensils } from "lucide-react";
+import { BookOpen, CheckCircle2, Download, Pencil, Plus, Save, Search, ShoppingCart, Sparkles, Trash2, Utensils, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
-import type { ExternalRecipeDetail, ExternalRecipeProvider, ExternalRecipeSummary, Food, Household, Recipe, ShoppingList } from "../../types";
+import type { ExternalRecipeDetail, ExternalRecipeProvider, ExternalRecipeSummary, Food, Household, Recipe, RecipeSuggestion, ShoppingList } from "../../types";
 
 type IngredientDraft = {
   food_id: string;
@@ -64,15 +64,17 @@ export function RecipesView({
   onError: (error: unknown) => void;
 }) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [suggestions, setSuggestions] = useState<RecipeSuggestion[]>([]);
   const [shoppingLists, setShoppingLists] = useState<ShoppingList[]>([]);
   const [externalProviders, setExternalProviders] = useState<ExternalRecipeProvider[]>([]);
   const [externalResults, setExternalResults] = useState<ExternalRecipeSummary[]>([]);
   const [externalDetail, setExternalDetail] = useState<ExternalRecipeDetail | null>(null);
+  const [importDraft, setImportDraft] = useState<RecipeDraft | null>(null);
   const [externalQuery, setExternalQuery] = useState("");
   const [externalProvider, setExternalProvider] = useState("themealdb");
-  const [importVisibility, setImportVisibility] = useState<"private" | "household">("private");
-  const [importHouseholdId, setImportHouseholdId] = useState("");
   const [draft, setDraft] = useState<RecipeDraft>(emptyRecipeDraft);
+  const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState<RecipeDraft | null>(null);
   const [loading, setLoading] = useState(false);
   const [externalLoading, setExternalLoading] = useState(false);
 
@@ -88,13 +90,16 @@ export function RecipesView({
   async function loadRecipes() {
     setLoading(true);
     try {
-      const [nextRecipes, nextLists] = await Promise.all([
+      const [nextRecipes, nextSuggestions, nextLists, nextProviders] = await Promise.all([
         api.recipes(token),
-        api.shoppingLists(token)
+        api.recipeSuggestions(token),
+        api.shoppingLists(token),
+        api.externalRecipeProviders(token)
       ]);
       setRecipes(nextRecipes);
+      setSuggestions(nextSuggestions);
       setShoppingLists(nextLists);
-      setExternalProviders(await api.externalRecipeProviders(token));
+      setExternalProviders(nextProviders);
     } catch (error) {
       onError(error);
     } finally {
@@ -104,43 +109,44 @@ export function RecipesView({
 
   async function createRecipe() {
     try {
-      const recipe = await api.createRecipe(token, {
-        name: draft.name,
-        description: draft.description || null,
-        servings: draft.servings,
-        calories_per_serving: draft.calories_per_serving,
-        protein_g: draft.protein_g,
-        carbs_g: draft.carbs_g,
-        fat_g: draft.fat_g,
-        fiber_g: draft.fiber_g,
-        visibility: draft.visibility,
-        household_id: draft.visibility === "household" ? draft.household_id || null : null,
-        ingredients: draft.ingredients
-          .filter((ingredient) => ingredient.name.trim())
-          .map((ingredient) => ({
-            food_id: ingredient.food_id || null,
-            name: ingredient.name,
-            quantity: ingredient.quantity ? Number(ingredient.quantity) : null,
-            quantity_unit: ingredient.quantity_unit || null,
-            notes: ingredient.notes || null
-          })),
-        instructions: draft.instructions
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-      });
-      setRecipes((current) => [recipe, ...current]);
+      await api.createRecipe(token, recipeDraftPayload(draft));
       setDraft(emptyRecipeDraft);
+      await loadRecipes();
       await onChanged("Recipe created.");
     } catch (error) {
       onError(error);
     }
   }
 
+  async function updateRecipe() {
+    if (!editingRecipeId || !editingDraft) {
+      return;
+    }
+    try {
+      await api.updateRecipe(token, editingRecipeId, recipeDraftPayload(editingDraft));
+      setEditingRecipeId(null);
+      setEditingDraft(null);
+      await loadRecipes();
+      await onChanged("Recipe updated.");
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  function startEditingRecipe(recipe: Recipe) {
+    setEditingRecipeId(recipe.id);
+    setEditingDraft(recipeToDraft(recipe));
+  }
+
+  function cancelEditingRecipe() {
+    setEditingRecipeId(null);
+    setEditingDraft(null);
+  }
+
   async function deleteRecipe(recipeId: string) {
     try {
       await api.deleteRecipe(token, recipeId);
-      setRecipes((current) => current.filter((recipe) => recipe.id !== recipeId));
+      await loadRecipes();
       await onChanged("Recipe removed.");
     } catch (error) {
       onError(error);
@@ -187,6 +193,7 @@ export function RecipesView({
     try {
       setExternalResults(await api.searchExternalRecipes(token, externalProvider, externalQuery));
       setExternalDetail(null);
+      setImportDraft(null);
     } catch (error) {
       onError(error);
     } finally {
@@ -197,7 +204,9 @@ export function RecipesView({
   async function reviewExternalRecipe(summary: ExternalRecipeSummary) {
     setExternalLoading(true);
     try {
-      setExternalDetail(await api.externalRecipe(token, summary.provider, summary.external_id));
+      const detail = await api.externalRecipe(token, summary.provider, summary.external_id);
+      setExternalDetail(detail);
+      setImportDraft(externalRecipeToDraft(detail));
     } catch (error) {
       onError(error);
     } finally {
@@ -206,36 +215,22 @@ export function RecipesView({
   }
 
   async function importExternalRecipe() {
-    if (!externalDetail) {
+    if (!externalDetail || !importDraft) {
       return;
     }
     try {
-      const response = await api.importExternalRecipe(token, externalDetail.provider, externalDetail.external_id, {
-        visibility: importVisibility,
-        household_id: importVisibility === "household" ? importHouseholdId || null : null
+      await api.importExternalRecipe(token, externalDetail.provider, externalDetail.external_id, {
+        ...recipeDraftPayload(importDraft),
+        name: undefined,
+        description: undefined
       });
-      setRecipes((current) => [response.recipe, ...current]);
       setExternalDetail(null);
+      setImportDraft(null);
+      await loadRecipes();
       await onChanged("External recipe imported.");
     } catch (error) {
       onError(error);
     }
-  }
-
-  function updateIngredient(index: number, ingredient: IngredientDraft) {
-    setDraft((current) => ({
-      ...current,
-      ingredients: current.ingredients.map((entry, entryIndex) =>
-        entryIndex === index ? ingredient : entry
-      )
-    }));
-  }
-
-  function removeIngredient(index: number) {
-    setDraft((current) => ({
-      ...current,
-      ingredients: current.ingredients.filter((_, entryIndex) => entryIndex !== index)
-    }));
   }
 
   return (
@@ -248,6 +243,28 @@ export function RecipesView({
         <div className="pantry-summary">
           <StatusPill label={`${pantryReady.length} pantry ready`} tone={pantryReady.length ? "good" : "neutral"} />
           <StatusPill label={`${recipes.length - pantryReady.length} missing items`} tone={recipes.length - pantryReady.length ? "warn" : "good"} />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
+          <h2>Suggestions</h2>
+          <StatusPill label={`${suggestions.length} matches`} tone={suggestions.length ? "accent" : "neutral"} icon={<Sparkles size={14} />} />
+        </div>
+        <div className="recipe-suggestion-grid">
+          {suggestions.length === 0 ? (
+            <p className="empty-state">Save recipes and pantry items to see goal-aware suggestions.</p>
+          ) : (
+            suggestions.map((suggestion) => (
+              <RecipeSuggestionCard
+                key={suggestion.recipe.id}
+                suggestion={suggestion}
+                shoppingLists={shoppingLists}
+                onAddMissing={addMissing}
+                onLog={logRecipe}
+              />
+            ))
+          )}
         </div>
       </section>
 
@@ -308,37 +325,19 @@ export function RecipesView({
                 </div>
                 <StatusPill label={`${externalDetail.ingredients.length} ingredients`} tone="neutral" />
               </div>
-              <div className="recipe-ingredients">
-                {externalDetail.ingredients.map((ingredient) => (
-                  <span className="available" key={`${externalDetail.external_id}-${ingredient.name}`}>
-                    {ingredient.name}{ingredient.measure ? ` / ${ingredient.measure}` : ""}
-                  </span>
-                ))}
-              </div>
-              <div className="recipe-actions">
-                <label>
-                  Visibility
-                  <select value={importVisibility} onChange={(event) => setImportVisibility(event.target.value as "private" | "household")}>
-                    <option value="private">Private</option>
-                    <option value="household">Household</option>
-                  </select>
-                </label>
-                <label>
-                  Household
-                  <select
-                    value={importHouseholdId}
-                    onChange={(event) => setImportHouseholdId(event.target.value)}
-                    disabled={importVisibility !== "household"}
-                  >
-                    <option value="">Select household</option>
-                    {households.map((household) => (
-                      <option value={household.id} key={household.id}>{household.name}</option>
-                    ))}
-                  </select>
-                </label>
+              {importDraft ? (
+                <RecipeDraftFields
+                  draft={importDraft}
+                  foods={foods}
+                  households={households}
+                  onChange={setImportDraft}
+                  showIdentity={false}
+                />
+              ) : null}
+              <div className="recipe-actions single-action">
                 <button className="primary-button compact-button" onClick={() => void importExternalRecipe()} type="button">
                   <Download size={15} />
-                  Import
+                  Import reviewed recipe
                 </button>
               </div>
             </article>
@@ -352,87 +351,12 @@ export function RecipesView({
           <Plus size={20} />
         </div>
         <div className="form-grid">
-          <label>
-            Name
-            <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-          </label>
-          <label>
-            Description
-            <textarea rows={2} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-          </label>
-          <div className="number-grid">
-            <label>
-              Servings
-              <input type="number" min={0.1} step={0.1} value={draft.servings} onChange={(event) => setDraft({ ...draft, servings: Number(event.target.value) })} />
-            </label>
-            <label>
-              Calories
-              <input type="number" min={0} value={draft.calories_per_serving} onChange={(event) => setDraft({ ...draft, calories_per_serving: Number(event.target.value) })} />
-            </label>
-            <label>
-              Protein
-              <input type="number" min={0} value={draft.protein_g} onChange={(event) => setDraft({ ...draft, protein_g: Number(event.target.value) })} />
-            </label>
-            <label>
-              Carbs
-              <input type="number" min={0} value={draft.carbs_g} onChange={(event) => setDraft({ ...draft, carbs_g: Number(event.target.value) })} />
-            </label>
-          </div>
-          <div className="number-grid">
-            <label>
-              Fat
-              <input type="number" min={0} value={draft.fat_g} onChange={(event) => setDraft({ ...draft, fat_g: Number(event.target.value) })} />
-            </label>
-            <label>
-              Fiber
-              <input type="number" min={0} value={draft.fiber_g} onChange={(event) => setDraft({ ...draft, fiber_g: Number(event.target.value) })} />
-            </label>
-            <label>
-              Visibility
-              <select value={draft.visibility} onChange={(event) => setDraft({ ...draft, visibility: event.target.value as RecipeDraft["visibility"] })}>
-                <option value="private">Private</option>
-                <option value="household">Household</option>
-              </select>
-            </label>
-            <label>
-              Household
-              <select
-                value={draft.household_id}
-                onChange={(event) => setDraft({ ...draft, household_id: event.target.value })}
-                disabled={draft.visibility !== "household"}
-              >
-                <option value="">Select household</option>
-                {households.map((household) => (
-                  <option value={household.id} key={household.id}>{household.name}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="recipe-ingredient-list">
-            {draft.ingredients.map((ingredient, index) => (
-              <RecipeIngredientDraftRow
-                foods={foods}
-                ingredient={ingredient}
-                key={index}
-                onChange={(nextIngredient) => updateIngredient(index, nextIngredient)}
-                onRemove={() => removeIngredient(index)}
-              />
-            ))}
-          </div>
-          <button
-            className="secondary-button"
-            onClick={() => setDraft({ ...draft, ingredients: [...draft.ingredients, { ...emptyIngredient }] })}
-            type="button"
-          >
-            <Plus size={18} />
-            Add ingredient
-          </button>
-
-          <label>
-            Instructions
-            <textarea rows={4} value={draft.instructions} onChange={(event) => setDraft({ ...draft, instructions: event.target.value })} />
-          </label>
+          <RecipeDraftFields
+            draft={draft}
+            foods={foods}
+            households={households}
+            onChange={setDraft}
+          />
           <button className="primary-button" onClick={() => void createRecipe()} type="button">
             <Plus size={18} />
             Create recipe
@@ -452,10 +376,17 @@ export function RecipesView({
             recipes.map((recipe) => (
               <RecipeCard
                 key={recipe.id}
+                editingDraft={editingRecipeId === recipe.id ? editingDraft : null}
+                foods={foods}
+                households={households}
                 recipe={recipe}
                 shoppingLists={shoppingLists}
                 onAddMissing={addMissing}
                 onDelete={() => void deleteRecipe(recipe.id)}
+                onEdit={() => startEditingRecipe(recipe)}
+                onEditCancel={cancelEditingRecipe}
+                onEditChange={setEditingDraft}
+                onEditSave={() => void updateRecipe()}
                 onLog={logRecipe}
               />
             ))
@@ -463,6 +394,111 @@ export function RecipesView({
         </div>
       </section>
     </section>
+  );
+}
+
+function RecipeDraftFields({
+  draft,
+  foods,
+  households,
+  onChange,
+  showIdentity = true
+}: {
+  draft: RecipeDraft;
+  foods: Food[];
+  households: Household[];
+  onChange: (draft: RecipeDraft) => void;
+  showIdentity?: boolean;
+}) {
+  return (
+    <>
+      {showIdentity ? (
+        <>
+          <label>
+            Name
+            <input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+          </label>
+          <label>
+            Description
+            <textarea rows={2} value={draft.description} onChange={(event) => onChange({ ...draft, description: event.target.value })} />
+          </label>
+        </>
+      ) : null}
+
+      <div className="number-grid">
+        <label>
+          Servings
+          <input type="number" min={0.1} step={0.1} value={draft.servings} onChange={(event) => onChange({ ...draft, servings: Number(event.target.value) })} />
+        </label>
+        <label>
+          Calories
+          <input type="number" min={0} value={draft.calories_per_serving} onChange={(event) => onChange({ ...draft, calories_per_serving: Number(event.target.value) })} />
+        </label>
+        <label>
+          Protein
+          <input type="number" min={0} value={draft.protein_g} onChange={(event) => onChange({ ...draft, protein_g: Number(event.target.value) })} />
+        </label>
+        <label>
+          Carbs
+          <input type="number" min={0} value={draft.carbs_g} onChange={(event) => onChange({ ...draft, carbs_g: Number(event.target.value) })} />
+        </label>
+      </div>
+      <div className="number-grid">
+        <label>
+          Fat
+          <input type="number" min={0} value={draft.fat_g} onChange={(event) => onChange({ ...draft, fat_g: Number(event.target.value) })} />
+        </label>
+        <label>
+          Fiber
+          <input type="number" min={0} value={draft.fiber_g} onChange={(event) => onChange({ ...draft, fiber_g: Number(event.target.value) })} />
+        </label>
+        <label>
+          Visibility
+          <select value={draft.visibility} onChange={(event) => onChange({ ...draft, visibility: event.target.value as RecipeDraft["visibility"] })}>
+            <option value="private">Private</option>
+            <option value="household">Household</option>
+          </select>
+        </label>
+        <label>
+          Household
+          <select
+            value={draft.household_id}
+            onChange={(event) => onChange({ ...draft, household_id: event.target.value })}
+            disabled={draft.visibility !== "household"}
+          >
+            <option value="">Select household</option>
+            {households.map((household) => (
+              <option value={household.id} key={household.id}>{household.name}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="recipe-ingredient-list">
+        {draft.ingredients.map((ingredient, index) => (
+          <RecipeIngredientDraftRow
+            foods={foods}
+            ingredient={ingredient}
+            key={index}
+            onChange={(nextIngredient) => onChange(updateIngredientDraft(draft, index, nextIngredient))}
+            onRemove={() => onChange(removeIngredientDraft(draft, index))}
+          />
+        ))}
+      </div>
+      <button
+        className="secondary-button"
+        onClick={() => onChange({ ...draft, ingredients: [...draft.ingredients, { ...emptyIngredient }] })}
+        type="button"
+      >
+        <Plus size={18} />
+        Add ingredient
+      </button>
+
+      <label>
+        Instructions
+        <textarea rows={4} value={draft.instructions} onChange={(event) => onChange({ ...draft, instructions: event.target.value })} />
+      </label>
+    </>
   );
 }
 
@@ -518,23 +554,163 @@ function RecipeIngredientDraftRow({
   );
 }
 
+function RecipeSuggestionCard({
+  suggestion,
+  shoppingLists,
+  onAddMissing,
+  onLog
+}: {
+  suggestion: RecipeSuggestion;
+  shoppingLists: ShoppingList[];
+  onAddMissing: (recipe: Recipe, shoppingListId: string, servingMultiplier: number) => Promise<void>;
+  onLog: (recipe: Recipe, mealType: string, servingMultiplier: number) => Promise<void>;
+}) {
+  const [mealType, setMealType] = useState("dinner");
+  const [shoppingListId, setShoppingListId] = useState("");
+  const recipe = suggestion.recipe;
+  const ready = suggestion.missing_ingredients.length === 0;
+  const servingMultiplier = Math.max(0.1, suggestion.suggested_serving_multiplier);
+
+  return (
+    <article className={`recipe-card recipe-suggestion-card ${ready ? "ready" : ""}`}>
+      <div className="recipe-card-heading">
+        <div>
+          <h3>{recipe.name}</h3>
+          <span>{formatServings(servingMultiplier)} / {Math.round(recipe.calories_per_serving * servingMultiplier)} cal</span>
+        </div>
+        <StatusPill
+          label={ready ? "ready now" : `${suggestion.missing_ingredients.length} to buy`}
+          tone={ready ? "good" : "warn"}
+          icon={ready ? <CheckCircle2 size={14} /> : undefined}
+        />
+      </div>
+
+      <div className="suggestion-metrics">
+        <span>Overall <strong>{formatScore(suggestion.total_score)}%</strong></span>
+        <span>Pantry <strong>{formatScore(suggestion.pantry_score)}%</strong></span>
+        <span>Goal <strong>{formatScore(suggestion.goal_score)}%</strong></span>
+      </div>
+
+      <ul className="suggestion-reasons">
+        {suggestion.reasons.map((reason) => (
+          <li key={`${recipe.id}-${reason}`}>{reason}</li>
+        ))}
+      </ul>
+
+      {suggestion.missing_ingredients.length ? (
+        <div className="recipe-ingredients">
+          {suggestion.missing_ingredients.slice(0, 6).map((ingredient) => (
+            <span key={`${recipe.id}-${ingredient.name}`}>
+              {ingredient.name}
+              {ingredient.quantity ? ` / ${ingredient.quantity}${ingredient.quantity_unit ? ` ${ingredient.quantity_unit}` : ""}` : ""}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="recipe-actions">
+        <label>
+          Meal
+          <select value={mealType} onChange={(event) => setMealType(event.target.value)}>
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+            <option value="snack">Snack</option>
+          </select>
+        </label>
+        <button className="secondary-button compact-button" onClick={() => void onLog(recipe, mealType, servingMultiplier)} type="button">
+          <Utensils size={15} />
+          Log suggested
+        </button>
+      </div>
+
+      <div className="recipe-actions">
+        <label>
+          Shopping list
+          <select value={shoppingListId} onChange={(event) => setShoppingListId(event.target.value)} disabled={ready}>
+            <option value="">New list</option>
+            {shoppingLists.map((list) => (
+              <option value={list.id} key={list.id}>{list.name}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          className="secondary-button compact-button"
+          disabled={ready}
+          onClick={() => void onAddMissing(recipe, shoppingListId, servingMultiplier)}
+          type="button"
+        >
+          <ShoppingCart size={15} />
+          Add missing
+        </button>
+      </div>
+    </article>
+  );
+}
+
 function RecipeCard({
+  editingDraft,
+  foods,
+  households,
   recipe,
   shoppingLists,
   onAddMissing,
   onDelete,
+  onEdit,
+  onEditCancel,
+  onEditChange,
+  onEditSave,
   onLog
 }: {
+  editingDraft: RecipeDraft | null;
+  foods: Food[];
+  households: Household[];
   recipe: Recipe;
   shoppingLists: ShoppingList[];
   onAddMissing: (recipe: Recipe, shoppingListId: string, servingMultiplier: number) => Promise<void>;
   onDelete: () => void;
+  onEdit: () => void;
+  onEditCancel: () => void;
+  onEditChange: (draft: RecipeDraft) => void;
+  onEditSave: () => void;
   onLog: (recipe: Recipe, mealType: string, servingMultiplier: number) => Promise<void>;
 }) {
   const [mealType, setMealType] = useState("dinner");
   const [servings, setServings] = useState(1);
   const [shoppingListId, setShoppingListId] = useState("");
   const ready = recipe.pantry_match.all_ingredients_available;
+
+  if (editingDraft) {
+    return (
+      <article className="recipe-card recipe-editor-card">
+        <div className="recipe-card-heading">
+          <div>
+            <h3>Edit recipe</h3>
+            <span>{recipe.name}</span>
+          </div>
+          <StatusPill label="editing" tone="accent" />
+        </div>
+        <div className="form-grid">
+          <RecipeDraftFields
+            draft={editingDraft}
+            foods={foods}
+            households={households}
+            onChange={onEditChange}
+          />
+          <div className="recipe-actions single-action">
+            <button className="primary-button compact-button" onClick={onEditSave} type="button">
+              <Save size={15} />
+              Save changes
+            </button>
+            <button className="secondary-button compact-button" onClick={onEditCancel} type="button">
+              <X size={15} />
+              Cancel
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article className={`recipe-card ${ready ? "ready" : ""}`}>
@@ -594,10 +770,152 @@ function RecipeCard({
           <ShoppingCart size={15} />
           Add missing
         </button>
+        <button className="icon-button" onClick={onEdit} type="button" aria-label={`Edit ${recipe.name}`}>
+          <Pencil size={17} />
+        </button>
         <button className="icon-button danger" onClick={onDelete} type="button" aria-label={`Delete ${recipe.name}`}>
           <Trash2 size={17} />
         </button>
       </div>
     </article>
   );
+}
+
+function formatServings(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return `${rounded} ${rounded === 1 ? "serving" : "servings"}`;
+}
+
+function formatScore(value: number): number {
+  return Math.round(value);
+}
+
+function recipeDraftPayload(draft: RecipeDraft): Record<string, unknown> {
+  return {
+    name: draft.name,
+    description: draft.description || null,
+    servings: draft.servings,
+    calories_per_serving: draft.calories_per_serving,
+    protein_g: draft.protein_g,
+    carbs_g: draft.carbs_g,
+    fat_g: draft.fat_g,
+    fiber_g: draft.fiber_g,
+    visibility: draft.visibility,
+    household_id: draft.visibility === "household" ? draft.household_id || null : null,
+    ingredients: draft.ingredients
+      .filter((ingredient) => ingredient.name.trim())
+      .map((ingredient) => ({
+        food_id: ingredient.food_id || null,
+        name: ingredient.name,
+        quantity: ingredient.quantity ? Number(ingredient.quantity) : null,
+        quantity_unit: ingredient.quantity_unit || null,
+        notes: ingredient.notes || null
+      })),
+    instructions: draft.instructions
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+  };
+}
+
+function recipeToDraft(recipe: Recipe): RecipeDraft {
+  return {
+    name: recipe.name,
+    description: recipe.description ?? "",
+    servings: recipe.servings,
+    calories_per_serving: recipe.calories_per_serving,
+    protein_g: recipe.protein_g,
+    carbs_g: recipe.carbs_g,
+    fat_g: recipe.fat_g,
+    fiber_g: recipe.fiber_g,
+    visibility: recipe.visibility === "household" ? "household" : "private",
+    household_id: recipe.household_id ?? "",
+    instructions: recipe.instructions.join("\n"),
+    ingredients: recipe.ingredients.length
+      ? recipe.ingredients.map((ingredient) => ({
+          food_id: ingredient.food_id ?? "",
+          name: ingredient.name,
+          quantity: ingredient.quantity?.toString() ?? "",
+          quantity_unit: ingredient.quantity_unit ?? "",
+          notes: ingredient.notes ?? ""
+        }))
+      : [{ ...emptyIngredient }]
+  };
+}
+
+function externalRecipeToDraft(detail: ExternalRecipeDetail): RecipeDraft {
+  return {
+    name: detail.name,
+    description: "",
+    servings: 1,
+    calories_per_serving: 0,
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    fiber_g: 0,
+    visibility: "private",
+    household_id: "",
+    instructions: detail.instructions.join("\n"),
+    ingredients: detail.ingredients.length
+      ? detail.ingredients.map((ingredient) => {
+          const [quantity, quantityUnit] = parseExternalMeasure(ingredient.measure);
+          return {
+            food_id: "",
+            name: ingredient.name,
+            quantity,
+            quantity_unit: quantityUnit,
+            notes: ingredient.measure ?? ""
+          };
+        })
+      : [{ ...emptyIngredient }]
+  };
+}
+
+function updateIngredientDraft(draft: RecipeDraft, index: number, ingredient: IngredientDraft): RecipeDraft {
+  return {
+    ...draft,
+    ingredients: draft.ingredients.map((entry, entryIndex) =>
+      entryIndex === index ? ingredient : entry
+    )
+  };
+}
+
+function removeIngredientDraft(draft: RecipeDraft, index: number): RecipeDraft {
+  const ingredients = draft.ingredients.filter((_, entryIndex) => entryIndex !== index);
+  return {
+    ...draft,
+    ingredients: ingredients.length ? ingredients : [{ ...emptyIngredient }]
+  };
+}
+
+function parseExternalMeasure(measure?: string | null): [string, string] {
+  const value = measure?.trim();
+  if (!value) {
+    return ["", ""];
+  }
+  const [first, ...rest] = value.split(/\s+/);
+  const quantity = parseQuantity(first);
+  if (quantity !== null) {
+    return [String(quantity), rest.join(" ")];
+  }
+
+  const match = first.match(/^(\d+(?:\.\d+)?)(.*)$/);
+  if (!match) {
+    return ["", ""];
+  }
+  return [match[1], [match[2], ...rest].filter(Boolean).join(" ")];
+}
+
+function parseQuantity(value: string): number | null {
+  if (value.includes("/")) {
+    const [left, right] = value.split("/");
+    const numerator = Number(left);
+    const denominator = Number(right);
+    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
+      return numerator / denominator;
+    }
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }

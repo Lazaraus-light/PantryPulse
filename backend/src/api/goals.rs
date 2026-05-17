@@ -153,7 +153,7 @@ pub async fn upsert_current_goal(
     Ok(Json(goal))
 }
 
-async fn ensure_goal(state: &AppState, user_id: Uuid) -> Result<GoalDto, AppError> {
+pub(crate) async fn ensure_goal(state: &AppState, user_id: Uuid) -> Result<GoalDto, AppError> {
     if let Some(goal) = sqlx::query_as::<_, EncryptedGoalRecord>(
         r#"
         SELECT id, goal_ciphertext, updated_at

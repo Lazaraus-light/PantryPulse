@@ -1,10 +1,13 @@
 import { Clipboard, RefreshCw, ShieldCheck } from "lucide-react";
 import { StatusPill } from "../../components/ui";
-import type { AdminSettings, AiStatus, FederationStatus, HealthProvider, User } from "../../types";
+import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
+import { ProviderStatusList } from "./ProviderStatusList";
 
 export function StatusView({
   adminSettings,
+  adminProviderStatus,
   aiStatus,
+  externalRecipeProviders,
   federation,
   healthProviders,
   onRefresh,
@@ -12,7 +15,9 @@ export function StatusView({
   user
 }: {
   adminSettings: AdminSettings | null;
+  adminProviderStatus: AdminProviderStatus[];
   aiStatus: AiStatus | null;
+  externalRecipeProviders: ExternalRecipeProvider[];
   federation: FederationStatus | null;
   healthProviders: HealthProvider[];
   onRefresh: () => Promise<void>;
@@ -20,6 +25,10 @@ export function StatusView({
   user: User;
 }) {
   const featureDefaults = adminSettings?.feature_defaults ?? {};
+  const showAdminProviderDetails = user.is_admin && adminProviderStatus.length > 0;
+  const registrationLabel = adminSettings?.allow_public_registration || adminSettings?.registration_mode === "open"
+    ? "open"
+    : "User registration";
 
   return (
     <section className="view-stack">
@@ -30,10 +39,9 @@ export function StatusView({
         </div>
         <dl className="settings-list">
           <div><dt>Mode</dt><dd>{adminSettings?.app_mode ?? import.meta.env.MODE}</dd></div>
-          <div><dt>Registration</dt><dd>{adminSettings?.registration_mode ?? "first_user_then_invite"}</dd></div>
+          <div><dt>Registration</dt><dd>{registrationLabel}</dd></div>
           <div><dt>Federation</dt><dd>{federation?.enabled ? "enabled" : "disabled"}</dd></div>
           <div><dt>Privacy default</dt><dd>{federation?.private_by_default === false ? "shared" : "local"}</dd></div>
-          <div><dt>User role</dt><dd>{user.role}</dd></div>
         </dl>
       </section>
 
@@ -54,17 +62,15 @@ export function StatusView({
           <h2>Providers</h2>
           <Clipboard size={20} />
         </div>
-        <dl className="settings-list">
-          <div><dt>Open Food Facts</dt><dd>barcode lookup</dd></div>
-          <div><dt>OCR</dt><dd>{featureDefaults.ocr_enabled === false ? "disabled" : "enabled"}</dd></div>
-          <div><dt>AI</dt><dd>{aiStatus?.enabled ? aiStatus.provider_mode : "disabled"}</dd></div>
-          {healthProviders.map((provider) => (
-            <div key={provider.id}>
-              <dt>{provider.display_name}</dt>
-              <dd>{provider.enabled ? provider.status : "disabled"}</dd>
-            </div>
-          ))}
-        </dl>
+        <ProviderStatusList
+          adminProviders={showAdminProviderDetails ? adminProviderStatus : []}
+          aiStatus={aiStatus}
+          externalRecipeProviders={externalRecipeProviders}
+          featureDefaults={featureDefaults}
+          healthProviders={healthProviders}
+          includeAdminOnly={user.is_admin}
+          mode={showAdminProviderDetails ? "admin" : "status"}
+        />
       </section>
 
       <section className="panel">
@@ -91,19 +97,21 @@ export function StatusView({
         </dl>
       </section>
 
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Diagnostics</h2>
-          <button className="secondary-button compact-button" onClick={() => void onRefresh()} type="button">
-            <RefreshCw size={16} />
-            Refresh
-          </button>
-        </div>
-        <dl className="settings-list">
-          <div><dt>Runtime settings</dt><dd>{adminSettings ? "loaded" : "limited"}</dd></div>
-          <div><dt>AI endpoint</dt><dd>{aiStatus?.custom_endpoint_configured ? "configured" : "not configured"}</dd></div>
-        </dl>
-      </section>
+      {user.is_admin ? (
+        <section className="panel">
+          <div className="section-heading">
+            <h2>Diagnostics</h2>
+            <button className="secondary-button compact-button" onClick={() => void onRefresh()} type="button">
+              <RefreshCw size={16} />
+              Refresh
+            </button>
+          </div>
+          <dl className="settings-list">
+            <div><dt>Runtime settings</dt><dd>{adminSettings ? "loaded" : "limited"}</dd></div>
+            <div><dt>AI endpoint</dt><dd>{aiStatus?.custom_endpoint_configured ? "configured" : "not configured"}</dd></div>
+          </dl>
+        </section>
+      ) : null}
     </section>
   );
 }

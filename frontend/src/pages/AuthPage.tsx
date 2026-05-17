@@ -63,7 +63,7 @@ export function AuthScreen({
 
         <div className="segmented">
           <button className={mode === "register" ? "active" : ""} onClick={() => setMode("register")} type="button">
-            First user
+            User registration
           </button>
           <button className={mode === "login" ? "active" : ""} onClick={() => setMode("login")} type="button">
             Log in
@@ -88,7 +88,7 @@ export function AuthScreen({
           {notice ? <p className="notice">{notice}</p> : null}
           <button className="primary-button" disabled={busy} type="submit">
             <Shield size={18} />
-            {mode === "register" ? "Create local admin" : "Log in"}
+            {mode === "register" ? "Create account" : "Log in"}
           </button>
         </form>
       </section>

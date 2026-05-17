@@ -2,7 +2,8 @@ export type User = {
   id: string;
   email: string;
   display_name: string;
-  role: "admin" | "member" | string;
+  is_admin: boolean;
+  role?: "admin" | string;
 };
 
 export type AuthResponse = {
@@ -276,6 +277,16 @@ export type RecipeShoppingListResponse = {
   added_items: MissingIngredient[];
 };
 
+export type RecipeSuggestion = {
+  recipe: Recipe;
+  pantry_score: number;
+  goal_score: number;
+  total_score: number;
+  suggested_serving_multiplier: number;
+  missing_ingredients: MissingIngredient[];
+  reasons: string[];
+};
+
 export type ExternalRecipeProvider = {
   id: string;
   name: string;
@@ -415,4 +426,20 @@ export type AdminSettings = {
   allow_public_registration: boolean;
   feature_defaults: Record<string, boolean>;
   runtime_settings: Record<string, unknown>;
+};
+
+export type AdminProviderStatus = {
+  id: string;
+  name: string;
+  kind: string;
+  enabled: boolean;
+  configured: boolean;
+  available: boolean;
+  status: string;
+  last_checked_at?: string | null;
+  admin_notes: string[];
+};
+
+export type AdminProviderStatusResponse = {
+  providers: AdminProviderStatus[];
 };

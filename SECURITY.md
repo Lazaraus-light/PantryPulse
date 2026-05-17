@@ -8,7 +8,7 @@
 - Passwords are hashed with Argon2.
 - JWTs are signed with `JWT_SECRET`.
 - The first active user becomes admin.
-- Admin endpoints require `role=admin`.
+- Admin endpoints require backend-enforced admin permissions.
 - Runtime setting changes are recorded in `audit_logs`.
 - Food records default to local visibility.
 
@@ -52,8 +52,13 @@ Federation is disabled by default. The system must not automatically share:
 AI and OCR outputs must remain review-before-save. The system does not auto-save OCR or AI-derived entries.
 The Phase 3 draft confirmation flow enforces this by storing OCR/AI results as pending encrypted drafts and creating foods only through explicit confirmation.
 External recipe provider results follow the same review-before-save rule. The backend returns TheMealDB search/detail data transiently and stores it only when the user imports it as an encrypted local recipe.
+Recipe suggestions are computed server-side from decrypted accessible recipes, pantry items, and the user's encrypted goal payload, then returned as scores, suggested servings, and missing-ingredient summaries.
 Instance-wide food sharing is admin-only; regular users can keep foods local or share them with households where they are members.
 Household analytics are based on explicitly shared household meals, recipes, challenges, and check-ins. Personal meal logs and raw health samples are not automatically included in household analytics.
+
+Normal user UI does not render role labels or admin diagnostics. The user profile API exposes `is_admin` for gating and omits the raw role string for non-admin users. Detailed provider configuration and admin notes are returned only from `/api/admin/provider-status`, which requires admin permissions.
+
+The Samsung Health Android bridge keeps Samsung Health reads on the user's device. It uploads only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. The bridge stores its bearer token with an Android Keystore-backed AES-GCM key; production use should point it at an HTTPS backend with a device-trusted certificate.
 
 ## Known Gaps
 

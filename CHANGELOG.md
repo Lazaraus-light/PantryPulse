@@ -9,6 +9,11 @@
 - Added encrypted private and household pantry inventory with Settings UI and shopping item move-to-pantry support.
 - Added encrypted private and household recipes with pantry-ready highlighting, recipe meal logging, pantry consumption, and missing-ingredient shopping list actions.
 - Added TheMealDB external recipe search, review, and import flow.
+- Added pantry and goal-aware recipe suggestions with suggested serving sizes, pantry/goal scoring, logging, and missing-ingredient shopping actions.
+- Added saved recipe editing and reviewed nutrition/ingredient fields during external recipe import.
+- Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
+- Cleaned up registration wording, hid role labels from normal users, moved Health provider diagnostics into Settings, and added admin-only provider status.
+- Added Playwright E2E coverage for admin/non-admin Settings visibility and Health/Status provider copy.
 - Changed macro target editing to protein/carbs/fat calorie percentages that scale from target calories.
 - Added per-user favorite foods with backend persistence and quick-add UI toggles.
 - Added backend unit tests for Open Food Facts barcode import mapping.
