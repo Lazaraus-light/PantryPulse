@@ -4,7 +4,7 @@
 
 - Added simplified Today/Health/+/Diary/Settings navigation with a unified quick-add flow.
 - Added a Diary screen for date navigation, daily macro totals, grouped meal history, and meal deletion.
-- Moved technical status indicators from the authenticated topbar into Settings > Status.
+- Moved technical status indicators and diagnostics into admin-only Settings > Admin.
 - Added encrypted private and household shopping lists with backend APIs and Settings UI for list/item management.
 - Added encrypted private and household pantry inventory with Settings UI and shopping item move-to-pantry support.
 - Added encrypted private and household recipes with pantry-ready highlighting, recipe meal logging, pantry consumption, and missing-ingredient shopping list actions.
@@ -13,15 +13,17 @@
 - Added saved recipe editing and reviewed nutrition/ingredient fields during external recipe import.
 - Added authenticated account data export and password-confirmed account deletion under Settings > Data.
 - Added account data import so a user can restore a previous PantryPulse export into a new account.
-- Added CAPTCHA-protected account registration.
+- Replaced the built-in arithmetic registration challenge with self-hosted ALTCHA proof-of-work verification.
+- Added database-backed single-use ALTCHA challenge claims plus blind-index rate limiting for registration, login, and ALTCHA challenge issuance.
+- Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 - Opened post-first-user registration so later signups become normal member accounts instead of being blocked by invite-only wording.
 - Added authenticated invitation creation, listing, revocation, and optional invite-code acceptance during registration.
 - Added pantry and shopping-list barcode camera scanning using the existing local/Open Food Facts lookup flow.
 - Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
 - Added scoped, revocable health bridge tokens and Settings > Devices management with QR/payload pairing for native health bridges.
 - Added backend coverage for bridge token creation, expiry, revocation, provider scoping, sample writes, and non-session enforcement.
-- Cleaned up registration wording, hid role labels from normal users, moved Health provider diagnostics into Settings, and added admin-only provider status.
-- Added Playwright E2E coverage for admin/non-admin Settings visibility and Health/Status provider copy.
+- Cleaned up registration wording, hid role labels and the Status settings tab from normal users, and added admin-only provider status.
+- Added Playwright E2E coverage for admin/non-admin Settings visibility, admin diagnostics, and Health provider copy.
 - Changed macro target editing to protein/carbs/fat calorie percentages that scale from target calories.
 - Added per-user favorite foods with backend persistence and quick-add UI toggles.
 - Added backend unit tests for Open Food Facts barcode import mapping.

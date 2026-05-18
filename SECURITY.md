@@ -7,7 +7,8 @@
 - Email and barcode lookups use HMAC blind indexes, so plaintext values are not stored for lookup.
 - Passwords are hashed with Argon2.
 - JWTs are signed with `JWT_SECRET`.
-- Registration requires a short-lived HMAC-signed CAPTCHA challenge.
+- Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
+- Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, or barcode values.
 - The first active user becomes admin.
 - Later registrations are member accounts, even when an invitation code is supplied.
 - Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
@@ -24,6 +25,8 @@
 - Replace the frontend container's local self-signed fallback certificate with a real certificate before exposing it publicly.
 - Restrict database access to trusted services.
 - Keep `.env` private.
+- Set `ALTCHA_HMAC_SECRET` and `ALTCHA_HMAC_KEY_SECRET` to long random values if you want ALTCHA secret rotation independent of `JWT_SECRET`.
+- Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
 
 ## Encrypted At Rest
 
@@ -64,6 +67,8 @@ Normal user UI does not render role labels or admin diagnostics. The user profil
 Account export, import, and deletion are authenticated backend operations. Account exports decrypt only the requesting user's encrypted payloads into a downloadable JSON document and omit raw health bridge token secrets. Account import restores a prior export into the currently authenticated account with fresh record IDs, re-bound ownership, remapped relationships where possible, and freshly encrypted payloads. Account deletion has no target-user parameter: it uses the bearer token's user id, requires the current password plus an explicit `DELETE` confirmation, cascades private user-owned records, deletes private local foods owned by the user, and relies on foreign-key `SET NULL` for shared records that should remain in households or instance-wide data.
 
 User invitations are optional signup aids, not an authorization elevation path. The raw invitation token is visible only in the creation response, the backend stores only a blind index for lookup, and registration marks a valid token as accepted inside the same transaction that creates the user. Email-scoped invitations compare encrypted/blind indexed email values and reject registration for a different email address.
+
+ALTCHA challenges are stored by blind index after issuance and marked used after successful registration verification. Reusing the same solved payload is rejected even if the signed proof-of-work remains within its cryptographic expiry window.
 
 The Samsung Health Android bridge keeps Samsung Health reads on the user's device. It uploads only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The bridge stores its token with an Android Keystore-backed AES-GCM key; production use should point it at an HTTPS backend with a device-trusted certificate.
 

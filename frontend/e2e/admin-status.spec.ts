@@ -10,9 +10,11 @@ test("normal users do not see role labels or admin navigation", async ({ page })
   await expect(page.getByText("Role")).toHaveCount(0);
   await expect(page.getByText("member", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Admin" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Status" })).toHaveCount(0);
+  await expect(page.getByText("Diagnostics")).toHaveCount(0);
 });
 
-test("admin users see provider status details under Settings > Admin", async ({ page }) => {
+test("admin users see status and provider details under Settings > Admin", async ({ page }) => {
   await bootAs(page, user({
     email: "admin@example.com",
     display_name: "Admin User",
@@ -23,23 +25,12 @@ test("admin users see provider status details under Settings > Admin", async ({ 
   await page.goto("/#/settings");
   await page.getByRole("button", { name: "Admin" }).click();
 
+  await expect(page.getByRole("heading", { name: "Admin status" })).toBeVisible();
+  await expect(page.getByText("OpenAPI")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Provider status" })).toBeVisible();
   await expect(page.getByText("Garmin", { exact: true })).toBeVisible();
   await expect(page.getByText("GARMIN_CLIENT_ID is not configured")).toBeVisible();
-});
-
-test("normal status view shows safe provider summaries only", async ({ page }) => {
-  await bootAs(page, user({ is_admin: false }));
-
-  await page.goto("/#/settings");
-  await page.getByRole("button", { name: "Status" }).click();
-
-  await expect(page.getByText("User registration")).toBeVisible();
-  await expect(page.getByText("Diagnostics")).toHaveCount(0);
-  await expect(page.getByText("Mock Provider")).toHaveCount(0);
-  await expect(page.getByText("GARMIN_CLIENT_ID is not configured")).toHaveCount(0);
-  await expect(page.getByText("Garmin", { exact: true })).toBeVisible();
-  await expect(page.getByText("not connected")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Diagnostics" })).toBeVisible();
 });
 
 test("health page keeps provider copy user-facing", async ({ page }) => {

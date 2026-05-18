@@ -32,6 +32,7 @@ describe("SettingsPage role visibility", () => {
     expect(screen.queryByText("Role")).not.toBeInTheDocument();
     expect(screen.queryByText("member")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /admin/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /status/i })).not.toBeInTheDocument();
   });
 
   it("shows admin navigation only to admin users", () => {

@@ -567,11 +567,13 @@ textarea {
   cursor: pointer;
 }
 
-.captcha-box {
+.altcha-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
-  gap: 10px;
-  align-items: end;
+  gap: 8px;
+}
+
+.altcha-box altcha-widget {
+  width: 100%;
 }
 
 .data-action-stack {

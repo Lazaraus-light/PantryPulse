@@ -1,11 +1,18 @@
-import { RefreshCw, Shield, Utensils } from "lucide-react";
-import { useEffect, useState } from "react";
+import "altcha";
+import { Shield, Utensils } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { StatusPill } from "../components/ui";
 import type { AuthMode } from "../routes/routes";
-import { api } from "../services/api";
-import type { CaptchaChallenge, FederationStatus, User } from "../types";
+import { API_BASE_URL, api } from "../services/api";
+import type { FederationStatus, User } from "../types";
 import { messageFor } from "../utils/format";
+
+type AltchaWidgetElement = HTMLElement & {
+  reset?: () => void;
+};
+
+const ALTCHA_CHALLENGE_URL = `${API_BASE_URL}/auth/altcha`;
 
 export function AuthScreen({
   serverStatus,
@@ -25,27 +32,44 @@ export function AuthScreen({
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [inviteToken, setInviteToken] = useState("");
-  const [captcha, setCaptcha] = useState<CaptchaChallenge | null>(null);
-  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  const [altchaPayload, setAltchaPayload] = useState("");
   const [busy, setBusy] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const altchaRef = useRef<AltchaWidgetElement | null>(null);
 
   useEffect(() => {
-    if (mode === "register") {
-      void loadCaptcha();
+    setAltchaPayload("");
+    if (mode !== "register") {
+      return;
     }
-  }, [mode]);
 
-  async function loadCaptcha() {
-    try {
-      setCaptcha(await api.captcha());
-      setCaptchaAnswer("");
-    } catch (error) {
-      setNotice(messageFor(error));
+    const widget = altchaRef.current;
+    if (!widget) {
+      return;
     }
-  }
+
+    const syncPayload = () => {
+      const formData = formRef.current ? new FormData(formRef.current) : null;
+      const payload = formData?.get("altcha");
+      setAltchaPayload(typeof payload === "string" ? payload : "");
+    };
+    const clearPayload = () => setAltchaPayload("");
+    widget.addEventListener("verified", syncPayload);
+    widget.addEventListener("expired", clearPayload);
+    widget.addEventListener("error", clearPayload);
+
+    return () => {
+      widget.removeEventListener("verified", syncPayload);
+      widget.removeEventListener("expired", clearPayload);
+      widget.removeEventListener("error", clearPayload);
+    };
+  }, [mode]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget as HTMLFormElement);
+    const formAltcha = formData.get("altcha");
+    const verifiedAltcha = typeof formAltcha === "string" ? formAltcha : altchaPayload;
     setBusy(true);
     setNotice("");
     try {
@@ -55,8 +79,7 @@ export function AuthScreen({
               email,
               display_name: displayName,
               password,
-              captcha_token: captcha?.token,
-              captcha_answer: captchaAnswer,
+              altcha: verifiedAltcha,
               invite_token: inviteToken || null
             })
           : await api.login({ email, password });
@@ -64,7 +87,8 @@ export function AuthScreen({
     } catch (error) {
       setNotice(messageFor(error));
       if (mode === "register") {
-        await loadCaptcha();
+        altchaRef.current?.reset?.();
+        setAltchaPayload("");
       }
     } finally {
       setBusy(false);
@@ -98,7 +122,7 @@ export function AuthScreen({
           </button>
         </div>
 
-        <form onSubmit={submit} className="form-grid">
+        <form ref={formRef} onSubmit={submit} className="form-grid">
           <label>
             Email
             <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required />
@@ -120,24 +144,17 @@ export function AuthScreen({
             <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} required />
           </label>
           {mode === "register" ? (
-            <div className="captcha-box">
-              <label>
-                Security check
-                <input
-                  value={captchaAnswer}
-                  onChange={(event) => setCaptchaAnswer(event.target.value)}
-                  inputMode="numeric"
-                  placeholder={captcha?.question ?? "Loading challenge"}
-                  required
-                />
-              </label>
-              <button className="icon-button" onClick={() => void loadCaptcha()} type="button" aria-label="Refresh security check">
-                <RefreshCw size={17} />
-              </button>
+            <div className="altcha-box">
+              <altcha-widget
+                ref={altchaRef}
+                challenge={ALTCHA_CHALLENGE_URL}
+                name="altcha"
+                type="checkbox"
+              />
             </div>
           ) : null}
           {notice ? <p className="notice">{notice}</p> : null}
-          <button className="primary-button" disabled={busy || (mode === "register" && (!captcha || !captchaAnswer.trim()))} type="submit">
+          <button className="primary-button" disabled={busy || (mode === "register" && !altchaPayload.trim())} type="submit">
             <Shield size={18} />
             {mode === "register" ? "Create account" : "Log in"}
           </button>

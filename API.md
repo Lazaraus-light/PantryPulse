@@ -8,15 +8,15 @@ Use `Authorization: Bearer <token>` for authenticated endpoints.
 
 ### `POST /api/auth/register`
 
-Creates an account after a CAPTCHA challenge is solved. If no active users exist, the created account receives admin permissions. Later registrations are normal member accounts. `invite_token` is optional and marks a matching invitation as accepted when supplied.
+Creates an account after an ALTCHA proof-of-work verification is solved. If no active users exist, the created account receives admin permissions. Later registrations are normal member accounts. `invite_token` is optional and marks a matching invitation as accepted when supplied. Registration and invitation-code validation are rate-limited by server-side blind-index buckets.
 
-### `GET /api/auth/captcha`
+### `GET /api/auth/altcha`
 
-Returns a short-lived registration challenge with `question`, `token`, and `expires_at`. Registration must submit the returned `captcha_token` and the user's `captcha_answer`.
+Returns a short-lived self-hosted ALTCHA challenge. Registration must submit the widget-generated Base64 `altcha` payload to `POST /api/auth/register`. Issued challenges are stored by blind index, can be used once, and challenge issuance is rate-limited.
 
 ### `POST /api/auth/login`
 
-Returns a JWT and user profile.
+Returns a JWT and user profile. Login attempts are rate-limited by server-side blind-index buckets.
 
 ### `GET /api/auth/me`
 
@@ -38,7 +38,7 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 
 `GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included.
 
-`POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped.
+`POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user.
 
 `DELETE /api/account` requires the current password and `confirmation: "DELETE"`. It removes the user account, cascades private user-owned records, deletes private local foods owned by the user, anonymizes retained shared records through foreign-key `SET NULL`, and removes households left with no members.
 
@@ -78,7 +78,7 @@ Direct backend sync is currently available for the `mock` provider. Health Conne
 
 Foods are local to the creating user unless explicitly shared with a household or promoted instance-wide by an admin.
 
-Barcode lookup checks encrypted local/user-accessible foods first. If no local match exists, it returns an Open Food Facts import draft when available. External lookup results are not auto-saved; the frontend must show the draft for review before creating a local food. The same lookup flow is used for meal logging, pantry item scanning, and shopping list scanning.
+Barcode lookup checks encrypted local/user-accessible foods first. If no local match exists, it returns an Open Food Facts import draft when available. External lookup results are not auto-saved; the frontend must show the draft for review before creating a local food. The same lookup flow is used for meal logging, pantry item scanning, and shopping list scanning. Barcode lookup endpoints are rate-limited per authenticated user.
 
 Favorites are stored per user in `food_favorites`, so a user can pin their own foods as well as household or instance foods they can access. Favoriting does not change food visibility or encrypted food payloads.
 
@@ -146,7 +146,7 @@ The API currently stores macro targets as grams. The frontend presents protein, 
 - `PATCH /api/admin/settings`
 - `GET /api/admin/provider-status`
 
-Admin routes require backend-enforced admin permissions. `GET /api/admin/provider-status` returns detailed provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers. Those diagnostics are not returned by normal user-facing status views.
+Admin routes require backend-enforced admin permissions. `GET /api/admin/provider-status` returns detailed provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers. Those diagnostics are not returned to normal users or shown in normal user-facing views.
 
 ## OCR
 

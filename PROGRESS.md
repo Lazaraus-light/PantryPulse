@@ -1,11 +1,14 @@
 # PantryPulse Progress
 
-## Account Portability, Registration CAPTCHA, And Scanner Expansion
+## Account Portability, Registration ALTCHA, And Scanner Expansion
 
 ### Completed
 
 - Verified account deletion is scoped to the authenticated bearer-token user; the API accepts no target user id and deletes with `auth.user.id`.
-- Added `GET /api/auth/captcha` and required CAPTCHA token/answer fields for account registration.
+- Replaced the built-in arithmetic registration challenge with self-hosted ALTCHA proof-of-work verification.
+- Added `GET /api/auth/altcha` and required the widget-generated `altcha` payload for account registration.
+- Added database-backed single-use ALTCHA challenge claims and blind-index auth throttling for registration, login, and challenge issuance.
+- Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 - Changed registration so the first active user becomes admin and every later registration becomes a normal member account.
 - Added authenticated invitation creation, listing, and revocation under Settings > Profile.
 - Invitation codes can optionally be restricted to one email address and are accepted during registration without granting admin permissions.
@@ -19,8 +22,9 @@
 
 ### API Changes
 
-- Added `GET /api/auth/captcha`.
-- Extended `POST /api/auth/register` with `captcha_token` and `captcha_answer`.
+- Added `GET /api/auth/altcha`.
+- Added migration `0012_auth_challenge_rate_limits.sql`.
+- Registration now sends an `altcha` payload on `POST /api/auth/register`.
 - Added `GET /api/auth/invitations`.
 - Added `POST /api/auth/invitations`.
 - Added `DELETE /api/auth/invitations/{invitation_id}`.
@@ -34,7 +38,7 @@
 - `git diff --check` passes.
 - `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
 - `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
-- `curl http://127.0.0.1:8080/api/auth/captcha` returns a signed challenge.
+- `curl http://127.0.0.1:8080/api/auth/altcha` returns an ALTCHA challenge.
 - `curl http://127.0.0.1:8080/api/auth/invitations` without a token returns `missing authorization header`.
 - `curl http://127.0.0.1:8080/api/account/export` without a token returns `missing authorization header`.
 - `curl -k https://127.0.0.1:3443/` returns HTTP `200`.
@@ -401,7 +405,7 @@
 - Updated frontend nginx to serve HTTPS, redirect HTTP to HTTPS, and provide a development self-signed fallback certificate that can be replaced by mounted production certificates.
 - Updated bottom navigation to `Today`, `Health`, `+`, `Diary`, and `Settings`.
 - Added a Diary screen with previous/next day navigation, date selection, daily macro totals, grouped meal timeline, and meal deletion.
-- Moved authenticated technical indicators into Settings > Status, including instance/API/provider/privacy/build/diagnostic details.
+- Moved authenticated technical indicators into admin-only Settings > Admin, including instance/API/provider/privacy/build/diagnostic details.
 - Simplified the authenticated topbar to the product label, current page title, and compact backend status dot.
 
 ### Remaining
@@ -440,7 +444,7 @@
 ### Completed
 
 - Added `Diary` to the bottom navigation and kept `+` centered in the five-item nav.
-- Moved technical authenticated status visuals into `Settings > Status`.
+- Moved technical authenticated status visuals into admin-only `Settings > Admin`.
 - Added a Diary screen with day navigation, macro totals, grouped meal history, and meal deletion using existing meal APIs.
 - Added encrypted shopping list storage with private and household visibility.
 - Added shopping list item storage with encrypted item names, quantities, and units.
@@ -576,10 +580,11 @@
 - Removed normal-user role visibility from profile and status screens.
 - Hid the `Settings > Admin` tab for non-admin users.
 - Moved technical provider status out of the Health screen; Health now shows user-friendly connection prompts and health samples.
-- Added reusable provider status UI for `Settings > Status` and `Settings > Admin`.
+- Removed the normal-user `Settings > Status` tab and moved technical status, diagnostics, build details, OpenAPI links, and provider details under `Settings > Admin`.
+- Kept provider status rendering admin-only through the `/api/admin/provider-status` endpoint.
 - Added admin-only provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers.
-- Added frontend tests for non-admin role hiding and admin-only provider status rendering.
-- Added Playwright E2E coverage for non-admin Settings privacy, admin provider details, normal Status summaries, and Health connection copy.
+- Added frontend tests for non-admin role/status hiding and admin-only provider status rendering.
+- Added Playwright E2E coverage for non-admin Settings privacy, admin status/provider details, and Health connection copy.
 - Added backend tests for user role serialization, admin permission checks, and `/api/admin/provider-status`.
 - Updated API, architecture, security, README, changelog, and progress documentation.
 

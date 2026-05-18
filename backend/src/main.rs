@@ -6,6 +6,7 @@ mod database;
 mod error;
 mod health;
 mod ocr;
+mod rate_limit;
 mod state;
 
 use std::net::SocketAddr;

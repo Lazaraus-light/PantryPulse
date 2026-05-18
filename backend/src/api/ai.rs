@@ -10,6 +10,7 @@ use crate::{
     api::ocr::{create_ai_draft, FoodEntryDraftDto},
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -56,7 +57,7 @@ pub async fn status(
     path = "/api/ai/food-drafts",
     tag = "ai",
     request_body = CreateAiFoodDraftRequest,
-    responses((status = 200, body = FoodEntryDraftDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse)),
+    responses((status = 200, body = FoodEntryDraftDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn create_food_draft(
@@ -64,6 +65,14 @@ pub async fn create_food_draft(
     auth: AuthenticatedUser,
     Json(payload): Json<CreateAiFoodDraftRequest>,
 ) -> Result<Json<FoodEntryDraftDto>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "ai.food_drafts.create.user",
+        &auth.user.id.to_string(),
+        state.config.ai_draft_rate_limit_attempts,
+    )
+    .await?;
+
     if !state.config.features.ai_assist_enabled {
         return Err(AppError::forbidden("AI assist is disabled"));
     }

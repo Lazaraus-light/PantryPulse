@@ -6,7 +6,7 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
-- CAPTCHA-protected user registration, optional invitation codes, and login
+- ALTCHA-protected user registration, optional invitation codes, and login
 - Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
 - Diary screen for date-based food log history and meal deletion
@@ -15,7 +15,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Health connection prompts, admin-only demo sync, and manual sample import
 - OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
-- Settings-owned safe status, admin-only provider diagnostics, theme, profile, and data views
+- Settings-owned admin-only status/diagnostics, theme, profile, and data views
 - Settings-owned user invitation creation and revocation
 - Settings-owned account export, account import, and password-confirmed account deletion
 - Settings-owned health device bridge token management
@@ -41,7 +41,7 @@ Frontend code is now organized by app layer:
 The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are separated by product domain:
 
 - `auth`: JWT, password hashing, authenticated extractor
-- `api/auth`: CAPTCHA challenge, invitation codes, registration, and login
+- `api/auth`: ALTCHA challenge, invitation codes, registration, and login
 - `api/foods`: local food database
 - `api/meals`: food logs and daily totals
 - `api/shopping_lists`: encrypted private and household shopping lists
@@ -83,10 +83,12 @@ Core tables:
 - `pantry_items`
 - `recipes`
 - `account_invitations`
+- `auth_altcha_challenges`
+- `auth_rate_limits`
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
-Registration creates the first active user as admin and all later users as members. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens.
+Registration creates the first active user as admin and all later users as members. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers.
 
 Account export decrypts the authenticated user's encrypted payloads into a portable `pantrypulse.account_export.v1` JSON file. Account import accepts that file under a newly authenticated account, assigns fresh IDs, remaps restored relationships, and re-encrypts payloads with the active backend key. Raw bridge token secrets and audit log records are not restored.
 
@@ -104,7 +106,7 @@ Recipes encrypt names, descriptions, nutrition snapshots, ingredients, ingredien
 
 External recipe providers are backend-only adapters. TheMealDB search/detail responses are returned to the frontend for review and are not persisted until a user explicitly imports them into the encrypted recipe model.
 
-Provider diagnostics have two frontend surfaces. `Settings > Status` shows safe summaries for normal users and can show admin-only detail when the signed-in user has admin permissions. `Settings > Admin` shows the full provider status list from `/api/admin/provider-status`. Health remains focused on user health metrics, samples, and simple connection prompts rather than technical provider diagnostics.
+Provider diagnostics have one technical frontend surface: `Settings > Admin`. Normal users do not see a Status settings tab, runtime configuration, build details, OpenAPI diagnostics, or provider admin notes. Admin users see status and diagnostics under Admin, including the full provider status list from `/api/admin/provider-status`. Health remains focused on user health metrics, samples, and simple connection prompts rather than technical provider diagnostics.
 
 ## Health Providers
 
@@ -122,6 +124,8 @@ Native mobile stores require a trusted bridge or export flow. The backend does n
 The Phase 3 implementation provides the review pipeline and draft storage. It includes a deterministic local parser for OCR/plain text and a gated AI draft endpoint. External OCR workers, cloud AI providers, and local model runners are adapter work that can feed the same encrypted draft table.
 
 The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically. The same scanner/lookup behavior is available for today's meals, pantry inventory, and shopping list items.
+
+Abuse-prone operations use the shared `auth_rate_limits` table with HMAC blind-indexed bucket keys. Current throttled surfaces include registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 
 ## Recipe Providers
 

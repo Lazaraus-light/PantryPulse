@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -302,7 +303,7 @@ pub async fn create_food_for_user(
     get,
     path = "/api/foods/barcode/{barcode}",
     tag = "foods",
-    responses((status = 200, body = FoodDto), (status = 404, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = FoodDto), (status = 404, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn find_by_barcode(
@@ -310,6 +311,14 @@ pub async fn find_by_barcode(
     auth: AuthenticatedUser,
     Path(barcode): Path<String>,
 ) -> Result<Json<FoodDto>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "foods.barcode.find.user",
+        &auth.user.id.to_string(),
+        state.config.barcode_lookup_rate_limit_attempts,
+    )
+    .await?;
+
     let food = find_accessible_food_by_barcode(&state, auth.user.id, &barcode)
         .await?
         .ok_or_else(|| AppError::not_found("barcode was not found locally"))?;
@@ -321,7 +330,7 @@ pub async fn find_by_barcode(
     get,
     path = "/api/foods/barcode/{barcode}/lookup",
     tag = "foods",
-    responses((status = 200, body = BarcodeLookupResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = BarcodeLookupResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn lookup_barcode(
@@ -329,6 +338,14 @@ pub async fn lookup_barcode(
     auth: AuthenticatedUser,
     Path(barcode): Path<String>,
 ) -> Result<Json<BarcodeLookupResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "foods.barcode.lookup.user",
+        &auth.user.id.to_string(),
+        state.config.barcode_lookup_rate_limit_attempts,
+    )
+    .await?;
+
     let barcode = barcode.trim().to_string();
     if barcode.is_empty() {
         return Err(AppError::bad_request("barcode is required"));

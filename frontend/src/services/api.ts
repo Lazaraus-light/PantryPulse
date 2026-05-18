@@ -5,7 +5,6 @@ import type {
   AiStatus,
   AuthResponse,
   BarcodeLookupResponse,
-  CaptchaChallenge,
   ConfirmDraftResponse,
   CreateInvitationResponse,
   CreateHealthBridgeTokenResponse,
@@ -41,6 +40,7 @@ import type {
 } from "../types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
+export const API_BASE_URL = API_BASE;
 
 type JsonBody = Record<string, unknown>;
 
@@ -92,7 +92,6 @@ function body(payload: JsonBody): string {
 export const api = {
   live: () => request<{ status: string }>("/health/live"),
   federationStatus: () => request<FederationStatus>("/federation/status"),
-  captcha: () => request<CaptchaChallenge>("/auth/captcha"),
   invitations: (token: string) => request<Invitation[]>("/auth/invitations", {}, token),
   createInvitation: (token: string, payload: JsonBody) =>
     request<CreateInvitationResponse>("/auth/invitations", {

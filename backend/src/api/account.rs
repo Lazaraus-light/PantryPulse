@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     auth::{find_user_by_id, verify_password, AuthenticatedUser},
     error::{AppError, ErrorResponse},
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -115,7 +116,7 @@ pub async fn export_account(
     path = "/api/account/import",
     tag = "account",
     request_body = ImportAccountRequest,
-    responses((status = 200, body = ImportAccountResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = ImportAccountResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn import_account(
@@ -123,6 +124,14 @@ pub async fn import_account(
     auth: AuthenticatedUser,
     Json(payload): Json<ImportAccountRequest>,
 ) -> Result<Json<ImportAccountResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "account.import.user",
+        &auth.user.id.to_string(),
+        state.config.account_import_rate_limit_attempts,
+    )
+    .await?;
+
     let format = payload
         .export
         .get("format")

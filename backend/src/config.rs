@@ -14,6 +14,17 @@ pub struct Config {
     pub data_encryption_key: String,
     pub jwt_secret: String,
     pub jwt_expiration_seconds: i64,
+    pub altcha_hmac_secret: String,
+    pub altcha_hmac_key_secret: String,
+    pub auth_rate_limit_window_seconds: i64,
+    pub auth_register_rate_limit_attempts: i64,
+    pub auth_login_rate_limit_attempts: i64,
+    pub auth_altcha_rate_limit_attempts: i64,
+    pub auth_invitation_rate_limit_attempts: i64,
+    pub barcode_lookup_rate_limit_attempts: i64,
+    pub ocr_draft_rate_limit_attempts: i64,
+    pub ai_draft_rate_limit_attempts: i64,
+    pub account_import_rate_limit_attempts: i64,
     pub run_migrations: bool,
     pub registration_mode: String,
     pub allow_public_registration: bool,
@@ -60,8 +71,30 @@ impl Config {
                 ConfigError::Missing("DATABASE_URL is required for the backend".to_string())
             })?,
             data_encryption_key,
+            altcha_hmac_secret: read_optional_string("ALTCHA_HMAC_SECRET")
+                .unwrap_or_else(|| format!("pantrypulse-altcha-signature-v1:{jwt_secret}")),
+            altcha_hmac_key_secret: read_optional_string("ALTCHA_HMAC_KEY_SECRET")
+                .unwrap_or_else(|| format!("pantrypulse-altcha-key-v1:{jwt_secret}")),
             jwt_secret,
             jwt_expiration_seconds: read_parse("JWT_EXPIRATION_SECONDS", 604_800)?,
+            auth_rate_limit_window_seconds: read_parse("AUTH_RATE_LIMIT_WINDOW_SECONDS", 300)?,
+            auth_register_rate_limit_attempts: read_parse("AUTH_REGISTER_RATE_LIMIT_ATTEMPTS", 10)?,
+            auth_login_rate_limit_attempts: read_parse("AUTH_LOGIN_RATE_LIMIT_ATTEMPTS", 10)?,
+            auth_altcha_rate_limit_attempts: read_parse("AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS", 60)?,
+            auth_invitation_rate_limit_attempts: read_parse(
+                "AUTH_INVITATION_RATE_LIMIT_ATTEMPTS",
+                10,
+            )?,
+            barcode_lookup_rate_limit_attempts: read_parse(
+                "BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS",
+                120,
+            )?,
+            ocr_draft_rate_limit_attempts: read_parse("OCR_DRAFT_RATE_LIMIT_ATTEMPTS", 30)?,
+            ai_draft_rate_limit_attempts: read_parse("AI_DRAFT_RATE_LIMIT_ATTEMPTS", 20)?,
+            account_import_rate_limit_attempts: read_parse(
+                "ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS",
+                5,
+            )?,
             run_migrations: read_bool("RUN_MIGRATIONS", true),
             registration_mode: read_string("REGISTRATION_MODE", "open"),
             allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", true),
@@ -93,6 +126,13 @@ pub enum ConfigError {
 
 fn read_string(key: &str, default: &str) -> String {
     env::var(key).unwrap_or_else(|_| default.to_string())
+}
+
+fn read_optional_string(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn read_bool(key: &str, default: bool) -> bool {

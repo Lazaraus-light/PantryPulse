@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Copy, Database, Download, LogOut, MailPlus, Package, Palette, Settings, Shield, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, Copy, Database, Download, LogOut, MailPlus, Package, Palette, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { ThemeSelector } from "../components/ThemeSelector";
@@ -9,11 +9,10 @@ import { HouseholdView } from "../features/households/HouseholdView";
 import { PantryView } from "../features/pantry/PantryView";
 import { RecipesView } from "../features/recipes/RecipesView";
 import { ShoppingListsView } from "../features/shopping/ShoppingListsView";
-import { StatusView } from "../features/status/StatusView";
 import { api } from "../services/api";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthProvider, Household, Invitation, User } from "../types";
 
-type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "status" | "devices" | "admin" | "data";
+type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "devices" | "admin" | "data";
 
 export function SettingsPage({
   adminSettings,
@@ -217,10 +216,6 @@ export function SettingsPage({
             <Palette size={16} />
             Theme
           </button>
-          <button className={tab === "status" ? "active" : ""} onClick={() => setTab("status")} type="button">
-            <Shield size={16} />
-            Status
-          </button>
           <button className={tab === "devices" ? "active" : ""} onClick={() => setTab("devices")} type="button">
             <Smartphone size={16} />
             Devices
@@ -375,20 +370,6 @@ export function SettingsPage({
         </section>
       ) : null}
 
-      {tab === "status" ? (
-        <StatusView
-          adminSettings={adminSettings}
-          adminProviderStatus={adminProviderStatus}
-          aiStatus={aiStatus}
-          externalRecipeProviders={externalRecipeProviders}
-          federation={federation}
-          healthProviders={healthProviders}
-          onRefresh={onRefresh}
-          serverStatus={serverStatus}
-          user={user}
-        />
-      ) : null}
-
       {tab === "devices" ? (
         <HealthBridgeTokensView
           healthProviders={healthProviders}
@@ -403,7 +384,12 @@ export function SettingsPage({
           user={user}
           adminSettings={adminSettings}
           adminProviderStatus={adminProviderStatus}
+          aiStatus={aiStatus}
+          externalRecipeProviders={externalRecipeProviders}
           federation={federation}
+          healthProviders={healthProviders}
+          onRefresh={onRefresh}
+          serverStatus={serverStatus}
         />
       ) : null}
 

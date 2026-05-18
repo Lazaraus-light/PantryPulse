@@ -12,6 +12,7 @@ use crate::{
     api::foods::{create_food_for_user, CreateFoodRequest, FoodDto},
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -128,7 +129,7 @@ pub async fn list_drafts(
     path = "/api/ocr/drafts",
     tag = "ocr",
     request_body = CreateOcrDraftRequest,
-    responses((status = 200, body = FoodEntryDraftDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse)),
+    responses((status = 200, body = FoodEntryDraftDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn create_draft(
@@ -136,6 +137,14 @@ pub async fn create_draft(
     auth: AuthenticatedUser,
     Json(payload): Json<CreateOcrDraftRequest>,
 ) -> Result<Json<FoodEntryDraftDto>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "ocr.drafts.create.user",
+        &auth.user.id.to_string(),
+        state.config.ocr_draft_rate_limit_attempts,
+    )
+    .await?;
+
     if !state.config.features.ocr_enabled {
         return Err(AppError::forbidden("OCR is disabled"));
     }

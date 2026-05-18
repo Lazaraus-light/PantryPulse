@@ -9,22 +9,24 @@ Core cleanup is implemented:
 - The authenticated user response exposes `is_admin`; raw role serialization is omitted for non-admin users.
 - `Settings > Admin` is hidden from non-admin users.
 - Health provider diagnostics were replaced with simple connection prompts.
-- `Settings > Status` and `Settings > Admin` currently reuse provider status UI; future work should consolidate technical status under `Settings > Admin`.
+- Technical status, diagnostics, build details, OpenAPI links, and provider details now live under `Settings > Admin`.
+- The normal-user `Settings > Status` tab was removed.
 - `GET /api/admin/provider-status` returns detailed provider diagnostics and requires admin permissions.
-- Frontend tests cover non-admin role hiding and admin provider notes.
+- Frontend tests cover non-admin role/status hiding and admin provider notes.
 - Backend tests cover user role serialization, admin permission checks, and provider-status access.
-- Playwright E2E tests cover non-admin Settings privacy, admin provider details, normal Status summaries, and Health connection copy. This coverage must be revised when Status becomes admin-only.
+- Playwright E2E tests cover non-admin Settings privacy, admin status/provider details, and Health connection copy.
+- Registration now uses database-backed single-use ALTCHA challenge claims plus blind-index throttling for registration, login, and challenge issuance.
+- Blind-index throttling now also covers invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 
 Remaining follow-up:
 
-- Move all technical status and diagnostics into `Settings > Admin > Status`; remove `Settings > Status` from normal user settings navigation.
 - Keep normal-user provider messages short and non-technical in Health or Devices only.
 - Continue broader meal planning, authorization coverage, and suggestion interaction tests.
 - Add the end-user, security, and privacy improvements listed in the future iteration backlog below.
 
 ## Future Iteration Backlog
 
-These items are planning notes only. No app code should be changed from this section until a future implementation pass.
+These items track remaining future work after the admin-only status consolidation.
 
 ### Status Consolidation Under Admin
 
@@ -34,15 +36,17 @@ These items are planning notes only. No app code should be changed from this sec
 Settings > Admin > Status
 ```
 
-Planned changes:
+Implementation status: completed for the current frontend surface.
+
+Completed changes:
 
 - Remove the `Status` settings tab for normal users.
-- Move the existing `StatusView` content into an admin-owned status/diagnostics view.
-- Keep `ProviderStatusList` reusable, but render technical details only from Admin.
+- Move status content into an admin-owned status/diagnostics view.
+- Keep `ProviderStatusList` admin-only.
 - Keep a simple backend reachability indicator in the app shell if needed, without exposing runtime or provider diagnostics.
 - Keep Health and Devices focused on user actions such as connecting Samsung Health, Garmin, Health Connect, and bridge tokens.
 - Add E2E coverage proving normal users cannot see a Status tab, provider diagnostics, build details, OpenAPI links, admin notes, or runtime configuration.
-- Add backend tests proving direct requests for detailed status data require admin permissions.
+- Keep backend tests proving direct requests for detailed provider status data require admin permissions.
 
 Acceptance criteria:
 
@@ -77,15 +81,15 @@ Priority improvements for future security and privacy iterations:
 - Review all status, provider, AI, OCR, health, recipe-provider, and federation endpoints for least-privilege response shapes.
 - Add passkeys/WebAuthn or another phishing-resistant second factor for admin accounts.
 - Add persistent session and device management with refresh-token rotation, per-device revocation, and visible last-used metadata.
-- Add rate limiting and throttling for registration, login, CAPTCHA verification, invitation validation, barcode lookup, OCR parsing, AI draft generation, and import endpoints.
-- Harden CAPTCHA with replay protection backed by server-side challenge storage or signed single-use challenge tracking.
+- Extend rate limiting and throttling beyond the currently covered auth, invitation, barcode, OCR, AI draft, and account import surfaces to provider sync, external recipe providers, account export, and health bridge uploads where needed.
+- Continue hardening ALTCHA with operational monitoring and stale challenge cleanup policies.
 - Add a CSRF strategy before using cookie-based auth, or document why bearer-token storage remains the chosen model.
 - Expand audit logs for admin status access, settings changes, invitation creation/revocation, account import/export, account deletion, bridge-token creation/revocation, and failed authorization checks.
 - Add encryption key rotation and re-encryption tooling for `DATA_ENCRYPTION_KEY`.
 - Add backup and restore guidance that covers encrypted PostgreSQL data, environment keys, and user export/import boundaries.
 - Add a privacy dashboard showing what data classes are stored, what is encrypted, what is shared with households, and what may be sent to third-party providers.
 - Review third-party provider minimization for Open Food Facts, TheMealDB, OCR, AI providers, Garmin, Samsung Health, and Health Connect.
-- Ensure provider tokens, bridge tokens, invitation tokens, CAPTCHA tokens, and exported account data are never logged.
+- Ensure provider tokens, bridge tokens, invitation tokens, ALTCHA payloads, and exported account data are never logged.
 - Add dependency scanning, container scanning, and secret scanning to CI.
 - Add security-header checks for CSP, HSTS, frame restrictions, referrer policy, and permissions policy.
 - Add tests proving account deletion only targets the authenticated user and does not accept user-supplied target IDs.
@@ -93,13 +97,11 @@ Priority improvements for future security and privacy iterations:
 
 ### Future Implementation Order
 
-1. Consolidate Status under `Settings > Admin`.
-2. Remove the normal-user `Settings > Status` tab and update tests.
-3. Split Admin into clear panels: Overview, Status, Integrations, Security, Users/Invitations, and Diagnostics.
-4. Add user-safe connection summaries to Health and Devices where needed.
-5. Add session/device management and admin MFA/passkey support.
-6. Add privacy dashboard, data retention controls, and import preview.
-7. Add CI security scanning and expand authorization/privacy regression tests.
+1. Split Admin into clearer panels: Overview, Status, Integrations, Security, Users/Invitations, and Diagnostics.
+2. Add user-safe connection summaries to Health and Devices where needed.
+3. Add session/device management and admin MFA/passkey support.
+4. Add privacy dashboard, data retention controls, and import preview.
+5. Add CI security scanning and expand authorization/privacy regression tests.
 
 ## Purpose
 
@@ -119,23 +121,27 @@ The goal is to keep the regular user experience clean while giving admins a prop
 
 ## Provider Status
 
-Current behavior:
+Previous behavior:
 
 ```text
 Technical status is still available as Settings > Status for normal users.
 ```
 
-Health has been simplified, but normal Settings still exposes operational concepts that should be admin-only.
+Current behavior:
+
+```text
+Technical status is under Settings > Admin only.
+```
 
 ## Status Placement
 
-Current behavior:
+Previous behavior:
 
 ```text
 Settings > Status is a regular settings tab.
 ```
 
-Future behavior:
+Current behavior:
 
 ```text
 Status and diagnostics live under Settings > Admin.
@@ -575,7 +581,7 @@ Avoid duplicating provider status logic.
 Recommended shared component:
 
 ```text
-frontend/src/features/status/ProviderStatusList.tsx
+frontend/src/features/admin/ProviderStatusList.tsx
 ```
 
 Use it in:
@@ -595,7 +601,7 @@ detailed mode for Admin diagnostics
 Example props:
 
 ```ts
-<ProviderStatusList mode="admin" />
+<ProviderStatusList adminProviders={adminProviderStatus} />
 ```
 
 ---
@@ -848,7 +854,7 @@ Priorities:
 
 ---
 
-# Recommended Implementation Order
+# Implemented Order
 
 ```text
 1. Replace registration wording.

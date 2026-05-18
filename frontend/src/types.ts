@@ -11,12 +11,6 @@ export type AuthResponse = {
   user: User;
 };
 
-export type CaptchaChallenge = {
-  question: string;
-  token: string;
-  expires_at: string;
-};
-
 export type Invitation = {
   id: string;
   invited_email?: string | null;

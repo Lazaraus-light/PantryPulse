@@ -1,0 +1,132 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
+import { AdminView } from "./AdminView";
+
+describe("AdminView status visibility", () => {
+  it("blocks non-admin users when rendered directly", () => {
+    render(
+      <AdminView
+        adminProviderStatus={[]}
+        adminSettings={null}
+        aiStatus={null}
+        externalRecipeProviders={[]}
+        federation={null}
+        healthProviders={[]}
+        onRefresh={vi.fn()}
+        serverStatus="online"
+        user={user({ is_admin: false })}
+      />
+    );
+
+    expect(screen.getByText("Admin access is required.")).toBeInTheDocument();
+    expect(screen.queryByText("Provider status")).not.toBeInTheDocument();
+    expect(screen.queryByText("Diagnostics")).not.toBeInTheDocument();
+  });
+
+  it("shows technical status and provider notes to admin users", () => {
+    render(
+      <AdminView
+        adminProviderStatus={[adminProvider()]}
+        adminSettings={adminSettings()}
+        aiStatus={aiStatus()}
+        externalRecipeProviders={[externalRecipeProvider()]}
+        federation={federation()}
+        healthProviders={[healthProvider()]}
+        onRefresh={vi.fn()}
+        serverStatus="online"
+        user={user({ is_admin: true, role: "admin" })}
+      />
+    );
+
+    expect(screen.getByText("Admin status")).toBeInTheDocument();
+    expect(screen.getByText("OpenAPI")).toBeInTheDocument();
+    expect(screen.getByText("Provider status")).toBeInTheDocument();
+    expect(screen.getByText("Garmin")).toBeInTheDocument();
+    expect(screen.getByText("GARMIN_CLIENT_ID is not configured")).toBeInTheDocument();
+    expect(screen.getByText("Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText("Security notes")).toBeInTheDocument();
+  });
+});
+
+function user(overrides: Partial<User>): User {
+  return {
+    id: "user-1",
+    email: "user@example.com",
+    display_name: "User",
+    is_admin: false,
+    ...overrides
+  };
+}
+
+function adminSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
+  return {
+    app_mode: "local",
+    registration_mode: "first_user_then_invite",
+    allow_public_registration: false,
+    feature_defaults: {},
+    runtime_settings: {},
+    ...overrides
+  };
+}
+
+function adminProvider(overrides: Partial<AdminProviderStatus> = {}): AdminProviderStatus {
+  return {
+    id: "garmin",
+    name: "Garmin",
+    kind: "health",
+    enabled: false,
+    configured: false,
+    available: false,
+    status: "not configured",
+    last_checked_at: null,
+    admin_notes: ["GARMIN_CLIENT_ID is not configured"],
+    ...overrides
+  };
+}
+
+function aiStatus(overrides: Partial<AiStatus> = {}): AiStatus {
+  return {
+    enabled: false,
+    provider_mode: "disabled",
+    custom_endpoint_configured: false,
+    auto_save_allowed: false,
+    ...overrides
+  };
+}
+
+function federation(overrides: Partial<FederationStatus> = {}): FederationStatus {
+  return {
+    enabled: false,
+    private_by_default: true,
+    shared_data_classes: [],
+    never_shared_automatically: ["food_logs"],
+    ...overrides
+  };
+}
+
+function externalRecipeProvider(overrides: Partial<ExternalRecipeProvider> = {}): ExternalRecipeProvider {
+  return {
+    id: "themealdb",
+    name: "TheMealDB",
+    enabled: true,
+    status: "available",
+    ...overrides
+  };
+}
+
+function healthProvider(overrides: Partial<HealthProvider> = {}): HealthProvider {
+  return {
+    id: "garmin",
+    display_name: "Garmin",
+    enabled: true,
+    configured: false,
+    status: "available",
+    connection_mode: "oauth_pending",
+    supports_sync: false,
+    capabilities: [],
+    privacy_note: "Test provider",
+    last_synced_at: null,
+    ...overrides
+  };
+}

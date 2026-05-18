@@ -1,14 +1,18 @@
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{delete, get, post},
     Json, Router,
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use altcha::{
+    create_challenge, verify_solution, CreateChallengeOptions, Payload, VerifySolutionOptions,
+};
+use base64::{
+    engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD},
+    Engine as _,
+};
 use chrono::{DateTime, Duration, Utc};
-use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
 use sqlx::{Postgres, Row};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -19,15 +23,18 @@ use crate::{
         UserDto, UserPrivateData,
     },
     error::{AppError, ErrorResponse},
+    rate_limit::{client_rate_limit_identifier, enforce_rate_limit},
     state::AppState,
 };
 
-type HmacSha256 = Hmac<Sha256>;
-const CAPTCHA_TTL_SECONDS: i64 = 600;
+const ALTCHA_TTL_SECONDS: u64 = 600;
+const ALTCHA_COST: u32 = 5_000;
+const ALTCHA_COUNTER_MIN: u32 = 5_000;
+const ALTCHA_COUNTER_SPREAD: u32 = 5_001;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/captcha", get(captcha))
+        .route("/altcha", get(altcha_challenge))
         .route("/invitations", get(list_invitations).post(create_invitation))
         .route("/invitations/:invitation_id", delete(revoke_invitation))
         .route("/register", post(register))
@@ -40,8 +47,7 @@ pub struct RegisterRequest {
     pub email: String,
     pub display_name: String,
     pub password: String,
-    pub captcha_token: Option<String>,
-    pub captcha_answer: Option<String>,
+    pub altcha: Option<String>,
     pub invite_token: Option<String>,
 }
 
@@ -58,10 +64,12 @@ pub struct AuthResponse {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct CaptchaChallengeResponse {
-    pub question: String,
-    pub token: String,
-    pub expires_at: chrono::DateTime<Utc>,
+pub struct AltchaChallengeResponse {
+    #[schema(value_type = Object)]
+    pub parameters: serde_json::Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub signature: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -88,13 +96,6 @@ pub struct InvitationDto {
 pub struct CreateInvitationResponse {
     pub token: String,
     pub invitation: InvitationDto,
-}
-
-#[derive(Deserialize, Serialize)]
-struct CaptchaTokenClaims {
-    answer: i64,
-    exp: i64,
-    nonce: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -146,30 +147,38 @@ struct RegistrationInvitationRecord {
 
 #[utoipa::path(
     get,
-    path = "/api/auth/captcha",
+    path = "/api/auth/altcha",
     tag = "auth",
-    responses((status = 200, body = CaptchaChallengeResponse))
+    responses((status = 200, body = AltchaChallengeResponse), (status = 429, body = ErrorResponse))
 )]
-pub async fn captcha(State(state): State<AppState>) -> Result<Json<CaptchaChallengeResponse>, AppError> {
-    let seed = Uuid::new_v4().as_u128();
-    let left = ((seed % 9) + 1) as i64;
-    let right = (((seed / 9) % 9) + 1) as i64;
-    let expires_at = Utc::now() + Duration::seconds(CAPTCHA_TTL_SECONDS);
-    let claims = CaptchaTokenClaims {
-        answer: left + right,
-        exp: expires_at.timestamp(),
-        nonce: Uuid::new_v4().to_string(),
-    };
-    let payload = URL_SAFE_NO_PAD.encode(
-        serde_json::to_vec(&claims).map_err(|_| AppError::internal("failed to create captcha"))?,
-    );
-    let signature = captcha_signature(&state, &payload)?;
+pub async fn altcha_challenge(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<Json<altcha::Challenge>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "auth.altcha.issue.ip",
+        &client_rate_limit_identifier(&headers),
+        state.config.auth_altcha_rate_limit_attempts,
+    )
+    .await?;
 
-    Ok(Json(CaptchaChallengeResponse {
-        question: format!("{left} + {right} ="),
-        token: format!("{payload}.{signature}"),
-        expires_at,
-    }))
+    let expires_at = Utc::now() + Duration::seconds(ALTCHA_TTL_SECONDS as i64);
+    let seed = Uuid::new_v4().as_u128() as u32;
+    let challenge = create_challenge(CreateChallengeOptions {
+        algorithm: "PBKDF2/SHA-256".to_string(),
+        cost: ALTCHA_COST,
+        counter: Some(ALTCHA_COUNTER_MIN + (seed % ALTCHA_COUNTER_SPREAD)),
+        expires_at: Some(expires_at.timestamp() as u64),
+        hmac_signature_secret: Some(state.config.altcha_hmac_secret.clone()),
+        hmac_key_signature_secret: Some(state.config.altcha_hmac_key_secret.clone()),
+        ..Default::default()
+    })
+    .map_err(|_| AppError::internal("failed to create altcha challenge"))?;
+    let challenge_token = altcha_challenge_token(&challenge)?;
+    store_altcha_challenge(&state, &challenge_token, expires_at).await?;
+
+    Ok(Json(challenge))
 }
 
 #[utoipa::path(
@@ -312,17 +321,20 @@ pub async fn revoke_invitation(
     path = "/api/auth/register",
     tag = "auth",
     request_body = RegisterRequest,
-    responses((status = 200, body = AuthResponse), (status = 400, body = ErrorResponse), (status = 409, body = ErrorResponse))
+    responses((status = 200, body = AuthResponse), (status = 400, body = ErrorResponse), (status = 409, body = ErrorResponse), (status = 429, body = ErrorResponse))
 )]
 pub async fn register(
+    headers: HeaderMap,
     State(state): State<AppState>,
     Json(payload): Json<RegisterRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
-    verify_captcha(
+    enforce_rate_limit(
         &state,
-        payload.captcha_token.as_deref(),
-        payload.captcha_answer.as_deref(),
-    )?;
+        "auth.register.ip",
+        &client_rate_limit_identifier(&headers),
+        state.config.auth_register_rate_limit_attempts,
+    )
+    .await?;
 
     let email = payload.email.trim().to_lowercase();
     let display_name = payload.display_name.trim().to_string();
@@ -334,8 +346,32 @@ pub async fn register(
         return Err(AppError::bad_request("display name is required"));
     }
 
-    let password_hash = hash_password(&payload.password)?;
     let email_blind_index = state.crypto.blind_index("users.email.v1", &email)?;
+    let invite_token = payload
+        .invite_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    enforce_rate_limit(
+        &state,
+        "auth.register.email",
+        &email_blind_index,
+        state.config.auth_register_rate_limit_attempts,
+    )
+    .await?;
+    if let Some(invite_token) = invite_token.as_deref() {
+        enforce_rate_limit(
+            &state,
+            "auth.invitation.token",
+            invite_token,
+            state.config.auth_invitation_rate_limit_attempts,
+        )
+        .await?;
+    }
+    verify_altcha_payload(&state, payload.altcha.as_deref()).await?;
+
+    let password_hash = hash_password(&payload.password)?;
     let profile_ciphertext = state.crypto.encrypt_json(
         "users.profile.v1",
         &UserPrivateData {
@@ -357,12 +393,7 @@ pub async fn register(
         return Err(AppError::conflict("email is already registered"));
     }
 
-    let invitation_id = match payload
-        .invite_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
+    let invitation_id = match invite_token.as_deref() {
         Some(invite_token) => {
             Some(validate_registration_invitation(&state, &mut tx, invite_token, &email_blind_index).await?)
         }
@@ -425,42 +456,107 @@ pub async fn register(
     Ok(Json(AuthResponse { token, user }))
 }
 
-fn verify_captcha(
+async fn verify_altcha_payload(
     state: &AppState,
-    token: Option<&str>,
-    answer: Option<&str>,
+    altcha_payload: Option<&str>,
 ) -> Result<(), AppError> {
-    let token = token
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| AppError::bad_request("captcha challenge is required"))?;
-    let answer = answer
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| AppError::bad_request("captcha answer is required"))?
-        .parse::<i64>()
-        .map_err(|_| AppError::bad_request("captcha answer is invalid"))?;
+    let challenge_token = verify_altcha_payload_with_secrets(
+        altcha_payload,
+        &state.config.altcha_hmac_secret,
+        &state.config.altcha_hmac_key_secret,
+    )?;
+    claim_altcha_challenge(state, &challenge_token).await
+}
 
-    let (payload, signature) = token
-        .split_once('.')
-        .ok_or_else(|| AppError::bad_request("captcha challenge is invalid"))?;
-    let expected = captcha_signature(state, payload)?;
-    if !constant_time_eq(signature.as_bytes(), expected.as_bytes()) {
-        return Err(AppError::bad_request("captcha challenge is invalid"));
+fn verify_altcha_payload_with_secrets(
+    altcha_payload: Option<&str>,
+    hmac_secret: &str,
+    hmac_key_secret: &str,
+) -> Result<String, AppError> {
+    let altcha_payload = altcha_payload
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AppError::bad_request("altcha verification is required"))?;
+
+    let decoded = BASE64
+        .decode(altcha_payload)
+        .map_err(|_| AppError::bad_request("altcha verification is invalid"))?;
+    let payload: Payload = serde_json::from_slice(&decoded)
+        .map_err(|_| AppError::bad_request("altcha verification is invalid"))?;
+    let result = verify_solution(VerifySolutionOptions {
+        hmac_key_signature_secret: Some(hmac_key_secret.to_string()),
+        ..VerifySolutionOptions::new(&payload.challenge, &payload.solution, hmac_secret)
+    })
+    .map_err(|_| AppError::bad_request("altcha verification is invalid"))?;
+
+    if !result.verified {
+        let reason = if result.expired {
+            "altcha challenge expired"
+        } else if result.invalid_signature == Some(true) {
+            "altcha challenge signature is invalid"
+        } else {
+            "altcha solution is invalid"
+        };
+        return Err(AppError::bad_request(reason));
     }
 
-    let claims: CaptchaTokenClaims = serde_json::from_slice(
-        &URL_SAFE_NO_PAD
-            .decode(payload)
-            .map_err(|_| AppError::bad_request("captcha challenge is invalid"))?,
+    altcha_challenge_token(&payload.challenge)
+}
+
+fn altcha_challenge_token(challenge: &altcha::Challenge) -> Result<String, AppError> {
+    let token = challenge.parameters.nonce.trim();
+    if token.is_empty() {
+        return Err(AppError::bad_request("altcha verification is invalid"));
+    }
+
+    Ok(token.to_string())
+}
+
+async fn store_altcha_challenge(
+    state: &AppState,
+    challenge_token: &str,
+    expires_at: DateTime<Utc>,
+) -> Result<(), AppError> {
+    let challenge_blind_index = state
+        .crypto
+        .blind_index("auth.altcha_challenge.v1", challenge_token)?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO auth_altcha_challenges (challenge_blind_index, expires_at)
+        VALUES ($1, $2)
+        ON CONFLICT (challenge_blind_index) DO NOTHING
+        "#,
     )
-    .map_err(|_| AppError::bad_request("captcha challenge is invalid"))?;
+    .bind(challenge_blind_index)
+    .bind(expires_at)
+    .execute(&state.pool)
+    .await?;
 
-    if claims.exp < Utc::now().timestamp() {
-        return Err(AppError::bad_request("captcha challenge expired"));
-    }
-    if claims.answer != answer {
-        return Err(AppError::bad_request("captcha answer is incorrect"));
+    Ok(())
+}
+
+async fn claim_altcha_challenge(state: &AppState, challenge_token: &str) -> Result<(), AppError> {
+    let challenge_blind_index = state
+        .crypto
+        .blind_index("auth.altcha_challenge.v1", challenge_token)?;
+    let result = sqlx::query(
+        r#"
+        UPDATE auth_altcha_challenges
+        SET used_at = now()
+        WHERE challenge_blind_index = $1
+          AND used_at IS NULL
+          AND expires_at > now()
+        "#,
+    )
+    .bind(challenge_blind_index)
+    .execute(&state.pool)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::bad_request(
+            "altcha challenge was already used or expired",
+        ));
     }
 
     Ok(())
@@ -531,36 +627,35 @@ fn invitation_status(
     }
 }
 
-fn captcha_signature(state: &AppState, payload: &str) -> Result<String, AppError> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(state.config.jwt_secret.as_bytes())
-        .map_err(|_| AppError::internal("failed to sign captcha"))?;
-    mac.update(b"pantrypulse-captcha-v1");
-    mac.update(payload.as_bytes());
-    Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-}
-
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    left.iter()
-        .zip(right.iter())
-        .fold(0u8, |diff, (left, right)| diff | (left ^ right))
-        == 0
-}
-
 #[utoipa::path(
     post,
     path = "/api/auth/login",
     tag = "auth",
     request_body = LoginRequest,
-    responses((status = 200, body = AuthResponse), (status = 401, body = ErrorResponse))
+    responses((status = 200, body = AuthResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse))
 )]
 pub async fn login(
+    headers: HeaderMap,
     State(state): State<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> Result<Json<AuthResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "auth.login.ip",
+        &client_rate_limit_identifier(&headers),
+        state.config.auth_login_rate_limit_attempts,
+    )
+    .await?;
+
     let email = payload.email.trim().to_lowercase();
+    enforce_rate_limit(
+        &state,
+        "auth.login.email",
+        &email,
+        state.config.auth_login_rate_limit_attempts,
+    )
+    .await?;
+
     let email_blind_index = state.crypto.blind_index("users.email.v1", &email)?;
     let user = sqlx::query_as::<_, EncryptedUserRecord>(
         r#"
@@ -593,4 +688,165 @@ pub async fn login(
 )]
 pub async fn me(auth: AuthenticatedUser) -> Json<UserDto> {
     Json(auth.user)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use altcha::{solve_challenge, SolveChallengeOptions};
+    use axum::http::StatusCode;
+    use sqlx::postgres::PgPoolOptions;
+
+    use crate::config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY};
+
+    #[test]
+    fn verifies_valid_altcha_payload() {
+        let hmac_secret = "test-altcha-secret";
+        let hmac_key_secret = "test-altcha-key-secret";
+        let challenge = create_challenge(CreateChallengeOptions {
+            algorithm: "PBKDF2/SHA-256".to_string(),
+            cost: 100,
+            counter: Some(100),
+            expires_at: Some(Utc::now().timestamp() as u64 + 600),
+            hmac_signature_secret: Some(hmac_secret.to_string()),
+            hmac_key_signature_secret: Some(hmac_key_secret.to_string()),
+            ..Default::default()
+        })
+        .expect("challenge");
+        let solution = solve_challenge(SolveChallengeOptions::new(&challenge))
+            .expect("solve")
+            .expect("solution");
+        let payload = Payload {
+            challenge,
+            solution,
+        };
+        let encoded = BASE64.encode(serde_json::to_vec(&payload).expect("payload json"));
+
+        assert!(verify_altcha_payload_with_secrets(
+            Some(&encoded),
+            hmac_secret,
+            hmac_key_secret
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn rejects_missing_altcha_payload() {
+        let error = verify_altcha_payload_with_secrets(None, "secret", "key").unwrap_err();
+
+        assert_eq!(error.status, StatusCode::BAD_REQUEST);
+        assert_eq!(error.message, "altcha verification is required");
+    }
+
+    #[tokio::test]
+    async fn claims_issued_altcha_payload_only_once() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let expires_at = Utc::now() + Duration::seconds(600);
+        let challenge = create_challenge(CreateChallengeOptions {
+            algorithm: "PBKDF2/SHA-256".to_string(),
+            cost: 100,
+            counter: Some(100),
+            expires_at: Some(expires_at.timestamp() as u64),
+            hmac_signature_secret: Some(state.config.altcha_hmac_secret.clone()),
+            hmac_key_signature_secret: Some(state.config.altcha_hmac_key_secret.clone()),
+            ..Default::default()
+        })
+        .expect("challenge");
+        let challenge_token = altcha_challenge_token(&challenge).expect("challenge token");
+        store_altcha_challenge(&state, &challenge_token, expires_at)
+            .await
+            .expect("challenge should store");
+
+        let solution = solve_challenge(SolveChallengeOptions::new(&challenge))
+            .expect("solve")
+            .expect("solution");
+        let encoded = BASE64.encode(
+            serde_json::to_vec(&Payload {
+                challenge,
+                solution,
+            })
+            .expect("payload json"),
+        );
+
+        assert!(verify_altcha_payload(&state, Some(&encoded)).await.is_ok());
+        let error = verify_altcha_payload(&state, Some(&encoded))
+            .await
+            .unwrap_err();
+        assert_eq!(error.status, StatusCode::BAD_REQUEST);
+        assert_eq!(error.message, "altcha challenge was already used or expired");
+    }
+
+    #[tokio::test]
+    async fn enforces_auth_rate_limit_window() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let identifier = Uuid::new_v4().to_string();
+
+        enforce_rate_limit(&state, "test.auth.rate", &identifier, 2)
+            .await
+            .expect("first attempt allowed");
+        enforce_rate_limit(&state, "test.auth.rate", &identifier, 2)
+            .await
+            .expect("second attempt allowed");
+        let error = enforce_rate_limit(&state, "test.auth.rate", &identifier, 2)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    async fn integration_state() -> Option<AppState> {
+        let database_url = std::env::var("PANTRYPULSE_TEST_DATABASE_URL").ok()?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .expect("test database should be reachable");
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .expect("migrations should run for auth tests");
+        Some(AppState::new(test_config(database_url), pool).expect("test state should be valid"))
+    }
+
+    fn test_config(database_url: String) -> Config {
+        Config {
+            app_mode: "local".to_string(),
+            backend_host: "127.0.0.1".to_string(),
+            backend_port: 8080,
+            database_url,
+            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
+            jwt_secret: "test-secret".to_string(),
+            jwt_expiration_seconds: 3600,
+            altcha_hmac_secret: "test-altcha-secret".to_string(),
+            altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
+            auth_rate_limit_window_seconds: 300,
+            auth_register_rate_limit_attempts: 10,
+            auth_login_rate_limit_attempts: 10,
+            auth_altcha_rate_limit_attempts: 60,
+            auth_invitation_rate_limit_attempts: 10,
+            barcode_lookup_rate_limit_attempts: 120,
+            ocr_draft_rate_limit_attempts: 30,
+            ai_draft_rate_limit_attempts: 20,
+            account_import_rate_limit_attempts: 5,
+            run_migrations: false,
+            registration_mode: "open".to_string(),
+            allow_public_registration: true,
+            features: FeatureFlags {
+                federation_enabled: false,
+                health_connect_enabled: true,
+                samsung_health_enabled: true,
+                garmin_enabled: false,
+                ocr_enabled: true,
+                ai_assist_enabled: false,
+                recipe_providers_enabled: true,
+            },
+            ai_provider_mode: "disabled".to_string(),
+            ai_provider_endpoint: None,
+            themealdb_api_key: "1".to_string(),
+        }
+    }
 }
