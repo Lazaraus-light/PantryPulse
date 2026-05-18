@@ -11,7 +11,15 @@
 - Added TheMealDB external recipe search, review, and import flow.
 - Added pantry and goal-aware recipe suggestions with suggested serving sizes, pantry/goal scoring, logging, and missing-ingredient shopping actions.
 - Added saved recipe editing and reviewed nutrition/ingredient fields during external recipe import.
+- Added authenticated account data export and password-confirmed account deletion under Settings > Data.
+- Added account data import so a user can restore a previous PantryPulse export into a new account.
+- Added CAPTCHA-protected account registration.
+- Opened post-first-user registration so later signups become normal member accounts instead of being blocked by invite-only wording.
+- Added authenticated invitation creation, listing, revocation, and optional invite-code acceptance during registration.
+- Added pantry and shopping-list barcode camera scanning using the existing local/Open Food Facts lookup flow.
 - Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
+- Added scoped, revocable health bridge tokens and Settings > Devices management with QR/payload pairing for native health bridges.
+- Added backend coverage for bridge token creation, expiry, revocation, provider scoping, sample writes, and non-session enforcement.
 - Cleaned up registration wording, hid role labels from normal users, moved Health provider diagnostics into Settings, and added admin-only provider status.
 - Added Playwright E2E coverage for admin/non-admin Settings visibility and Health/Status provider copy.
 - Changed macro target editing to protein/carbs/fat calorie percentages that scale from target calories.
@@ -20,6 +28,7 @@
 - Added frontend macro conversion tests and GoalsView coverage for percentage-based macro targets.
 - Updated the frontend nginx container to serve HTTPS with HTTP redirect and a development self-signed fallback certificate.
 - Added browser barcode scanning, local-first barcode lookup, and Open Food Facts import drafts.
+- Updated barcode logging to apply scanned codes directly to the meal add flow with portions or gram-based amounts.
 - Added browser Tesseract OCR nutrition-label scanning that creates review drafts without AI.
 - Refactored the frontend into layout, page, route, context, component, feature, hook, theme, and utility layers with persistent light/dark/OLED/system themes.
 - Updated the backend Docker builder image to `rust:1.88-bookworm`.

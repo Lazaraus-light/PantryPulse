@@ -1,10 +1,14 @@
 import type {
+  AccountImportResponse,
   AdminProviderStatusResponse,
   AdminSettings,
   AiStatus,
   AuthResponse,
   BarcodeLookupResponse,
+  CaptchaChallenge,
   ConfirmDraftResponse,
+  CreateInvitationResponse,
+  CreateHealthBridgeTokenResponse,
   DailyHealthResponse,
   DailyMealsResponse,
   FederationStatus,
@@ -20,8 +24,10 @@ import type {
   HouseholdChallengeCheckin,
   HouseholdRecipe,
   HouseholdSharedMeal,
+  HealthBridgeToken,
   HealthProvider,
   HealthSample,
+  Invitation,
   MealLog,
   PantryItem,
   Recipe,
@@ -86,6 +92,15 @@ function body(payload: JsonBody): string {
 export const api = {
   live: () => request<{ status: string }>("/health/live"),
   federationStatus: () => request<FederationStatus>("/federation/status"),
+  captcha: () => request<CaptchaChallenge>("/auth/captcha"),
+  invitations: (token: string) => request<Invitation[]>("/auth/invitations", {}, token),
+  createInvitation: (token: string, payload: JsonBody) =>
+    request<CreateInvitationResponse>("/auth/invitations", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  revokeInvitation: (token: string, invitationId: string) =>
+    request<void>(`/auth/invitations/${invitationId}`, { method: "DELETE" }, token),
   register: (payload: JsonBody) =>
     request<AuthResponse>("/auth/register", {
       method: "POST",
@@ -97,6 +112,17 @@ export const api = {
       body: body(payload)
     }),
   me: (token: string) => request<User>("/auth/me", {}, token),
+  exportAccount: (token: string) => request<unknown>("/account/export", {}, token),
+  importAccount: (token: string, payload: JsonBody) =>
+    request<AccountImportResponse>("/account/import", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  deleteAccount: (token: string, payload: JsonBody) =>
+    request<void>("/account", {
+      method: "DELETE",
+      body: body(payload)
+    }, token),
   listFoods: (token: string, q = "") =>
     request<Food[]>(`/foods?q=${encodeURIComponent(q)}`, {}, token),
   findFoodByBarcode: (token: string, barcode: string) =>
@@ -159,6 +185,15 @@ export const api = {
       method: "POST",
       body: body({ provider_id: providerId })
     }, token),
+  healthBridgeTokens: (token: string) =>
+    request<HealthBridgeToken[]>("/health/bridge-tokens", {}, token),
+  createHealthBridgeToken: (token: string, payload: JsonBody) =>
+    request<CreateHealthBridgeTokenResponse>("/health/bridge-tokens", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  revokeHealthBridgeToken: (token: string, tokenId: string) =>
+    request<void>(`/health/bridge-tokens/${tokenId}`, { method: "DELETE" }, token),
   ocrDrafts: (token: string) =>
     request<FoodEntryDraft[]>("/ocr/drafts", {}, token),
   createOcrDraft: (token: string, payload: JsonBody) =>

@@ -170,7 +170,7 @@ pub fn create_token(user: &UserDto, state: &AppState) -> Result<String, AppError
     .map_err(AppError::from)
 }
 
-fn decode_token(token: &str, state: &AppState) -> Result<Claims, AppError> {
+pub(crate) fn decode_token(token: &str, state: &AppState) -> Result<Claims, AppError> {
     decode::<Claims>(
         token,
         &DecodingKey::from_secret(state.config.jwt_secret.as_bytes()),

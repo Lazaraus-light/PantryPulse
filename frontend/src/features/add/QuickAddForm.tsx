@@ -3,6 +3,13 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../../services/api";
 import type { Food } from "../../types";
+import {
+  defaultMealAmountState,
+  isMealAmountValid,
+  MealAmountControls,
+  type MealAmountState,
+  servingMultiplierForAmount
+} from "./MealAmountControls";
 
 export function QuickAddForm({
   foods,
@@ -18,25 +25,29 @@ export function QuickAddForm({
   onError: (error: unknown) => void;
 }) {
   const [foodId, setFoodId] = useState(selectedFoodId);
-  const [mealType, setMealType] = useState("snack");
-  const [servings, setServings] = useState(1);
+  const [amount, setAmount] = useState<MealAmountState>(defaultMealAmountState());
   const [busy, setBusy] = useState(false);
+  const selectedFood = foods.find((food) => food.id === foodId);
 
   useEffect(() => {
     setFoodId(selectedFoodId);
   }, [selectedFoodId]);
 
+  useEffect(() => {
+    setAmount(defaultMealAmountState(selectedFood));
+  }, [selectedFood?.id]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!foodId) {
+    if (!foodId || !selectedFood || !isMealAmountValid(selectedFood, amount)) {
       return;
     }
     setBusy(true);
     try {
       await api.createMealLog(token, {
         food_id: foodId,
-        meal_type: mealType,
-        serving_multiplier: Number(servings)
+        meal_type: amount.mealType,
+        serving_multiplier: servingMultiplierForAmount(selectedFood, amount)
       });
       await onLogged();
     } catch (error) {
@@ -59,24 +70,16 @@ export function QuickAddForm({
           ))}
         </select>
       </label>
-      <div className="number-grid">
-        <label>
-          Meal
-          <select value={mealType} onChange={(event) => setMealType(event.target.value)}>
-            <option value="breakfast">Breakfast</option>
-            <option value="lunch">Lunch</option>
-            <option value="dinner">Dinner</option>
-            <option value="snack">Snack</option>
-          </select>
-        </label>
-        <label>
-          Servings
-          <input value={servings} onChange={(event) => setServings(Number(event.target.value))} type="number" min="0.1" step="0.1" />
-        </label>
-      </div>
-      <button className="primary-button" disabled={busy || !foodId} type="submit">
+      {selectedFood ? (
+        <MealAmountControls food={selectedFood} value={amount} onChange={setAmount} />
+      ) : null}
+      <button
+        className="primary-button"
+        disabled={busy || !foodId || !selectedFood || !isMealAmountValid(selectedFood, amount)}
+        type="submit"
+      >
         <Plus size={18} />
-        Log selected food
+        Add to today
       </button>
     </form>
   );

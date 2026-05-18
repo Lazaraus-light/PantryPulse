@@ -7,7 +7,10 @@
 - Email and barcode lookups use HMAC blind indexes, so plaintext values are not stored for lookup.
 - Passwords are hashed with Argon2.
 - JWTs are signed with `JWT_SECRET`.
+- Registration requires a short-lived HMAC-signed CAPTCHA challenge.
 - The first active user becomes admin.
+- Later registrations are member accounts, even when an invitation code is supplied.
+- Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
 - Admin endpoints require backend-enforced admin permissions.
 - Runtime setting changes are recorded in `audit_logs`.
 - Food records default to local visibility.
@@ -58,11 +61,13 @@ Household analytics are based on explicitly shared household meals, recipes, cha
 
 Normal user UI does not render role labels or admin diagnostics. The user profile API exposes `is_admin` for gating and omits the raw role string for non-admin users. Detailed provider configuration and admin notes are returned only from `/api/admin/provider-status`, which requires admin permissions.
 
-The Samsung Health Android bridge keeps Samsung Health reads on the user's device. It uploads only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. The bridge stores its bearer token with an Android Keystore-backed AES-GCM key; production use should point it at an HTTPS backend with a device-trusted certificate.
+Account export, import, and deletion are authenticated backend operations. Account exports decrypt only the requesting user's encrypted payloads into a downloadable JSON document and omit raw health bridge token secrets. Account import restores a prior export into the currently authenticated account with fresh record IDs, re-bound ownership, remapped relationships where possible, and freshly encrypted payloads. Account deletion has no target-user parameter: it uses the bearer token's user id, requires the current password plus an explicit `DELETE` confirmation, cascades private user-owned records, deletes private local foods owned by the user, and relies on foreign-key `SET NULL` for shared records that should remain in households or instance-wide data.
+
+User invitations are optional signup aids, not an authorization elevation path. The raw invitation token is visible only in the creation response, the backend stores only a blind index for lookup, and registration marks a valid token as accepted inside the same transaction that creates the user. Email-scoped invitations compare encrypted/blind indexed email values and reject registration for a different email address.
+
+The Samsung Health Android bridge keeps Samsung Health reads on the user's device. It uploads only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The bridge stores its token with an Android Keystore-backed AES-GCM key; production use should point it at an HTTPS backend with a device-trusted certificate.
 
 ## Known Gaps
 
 - Passkeys/WebAuthn are not implemented yet.
 - Persistent session/device management is not implemented yet.
-- Invitation flow is not implemented yet, so post-first-user registration is blocked unless public registration is enabled.
-- Account export/delete flows are not implemented yet.

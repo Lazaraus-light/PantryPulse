@@ -450,6 +450,8 @@ fn open_food_facts_draft(
     let product = response.product.filter(|_| response.status == Some(1))?;
     let (serving_size_amount, serving_size_unit) = product.serving();
     let nutriments = product.nutriments.unwrap_or_default();
+    let (serving_size_amount, serving_size_unit) =
+        normalize_serving_for_nutrition(serving_size_amount, serving_size_unit, &nutriments);
 
     Some(CreateFoodRequest {
         barcode: Some(barcode.to_string()),
@@ -459,20 +461,47 @@ fn open_food_facts_draft(
             .unwrap_or_else(|| format!("Barcode {barcode}")),
         brand: product.brands.filter(|value| !value.trim().is_empty()),
         serving_size_amount,
-        serving_size_unit,
-        calories_per_serving: nutriments
-            .energy_kcal_serving
-            .or(nutriments.energy_kcal_100g)
-            .unwrap_or(0.0),
-        protein_g: nutriments.proteins_serving.or(nutriments.proteins_100g).unwrap_or(0.0),
-        carbs_g: nutriments
-            .carbohydrates_serving
-            .or(nutriments.carbohydrates_100g)
-            .unwrap_or(0.0),
-        fat_g: nutriments.fat_serving.or(nutriments.fat_100g).unwrap_or(0.0),
-        fiber_g: Some(nutriments.fiber_serving.or(nutriments.fiber_100g).unwrap_or(0.0)),
-        sugar_g: Some(nutriments.sugars_serving.or(nutriments.sugars_100g).unwrap_or(0.0)),
-        sodium_mg: Some(nutriments.sodium_mg()),
+        serving_size_unit: serving_size_unit.clone(),
+        calories_per_serving: nutriments.value_per_serving(
+            nutriments.energy_kcal_serving,
+            nutriments.energy_kcal_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        ),
+        protein_g: nutriments.value_per_serving(
+            nutriments.proteins_serving,
+            nutriments.proteins_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        ),
+        carbs_g: nutriments.value_per_serving(
+            nutriments.carbohydrates_serving,
+            nutriments.carbohydrates_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        ),
+        fat_g: nutriments.value_per_serving(
+            nutriments.fat_serving,
+            nutriments.fat_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        ),
+        fiber_g: Some(nutriments.value_per_serving(
+            nutriments.fiber_serving,
+            nutriments.fiber_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        )),
+        sugar_g: Some(nutriments.value_per_serving(
+            nutriments.sugars_serving,
+            nutriments.sugars_100g,
+            serving_size_amount,
+            &serving_size_unit,
+        )),
+        sodium_mg: Some(nutriments.sodium_mg_per_serving(
+            serving_size_amount,
+            &serving_size_unit,
+        )),
     })
 }
 
@@ -527,17 +556,89 @@ struct OpenFoodFactsNutriments {
 }
 
 impl OpenFoodFactsNutriments {
-    fn sodium_mg(&self) -> f64 {
-        self.sodium_serving
-            .or(self.sodium_100g)
-            .map(|grams| grams * 1000.0)
+    fn value_per_serving(
+        &self,
+        serving_value: Option<f64>,
+        per_100g_value: Option<f64>,
+        serving_size_amount: f64,
+        serving_size_unit: &str,
+    ) -> f64 {
+        serving_value
             .or_else(|| {
-                self.salt_serving
-                    .or(self.salt_100g)
-                    .map(|grams| grams * 393.4)
+                per_100g_value.map(|value| {
+                    scale_100g_value(value, serving_size_amount, serving_size_unit)
+                })
             })
             .unwrap_or(0.0)
     }
+
+    fn sodium_mg_per_serving(&self, serving_size_amount: f64, serving_size_unit: &str) -> f64 {
+        if let Some(grams) = self.sodium_serving {
+            return grams * 1000.0;
+        }
+        if let Some(grams) = self.sodium_100g {
+            return scale_100g_value(grams, serving_size_amount, serving_size_unit) * 1000.0;
+        }
+        if let Some(grams) = self.salt_serving {
+            return grams * 393.4;
+        }
+        if let Some(grams) = self.salt_100g {
+            return scale_100g_value(grams, serving_size_amount, serving_size_unit) * 393.4;
+        }
+        0.0
+    }
+
+    fn has_100g_values(&self) -> bool {
+        self.energy_kcal_100g
+            .or(self.proteins_100g)
+            .or(self.carbohydrates_100g)
+            .or(self.fat_100g)
+            .or(self.fiber_100g)
+            .or(self.sugars_100g)
+            .or(self.sodium_100g)
+            .or(self.salt_100g)
+            .is_some()
+    }
+
+    fn has_serving_values(&self) -> bool {
+        self.energy_kcal_serving
+            .or(self.proteins_serving)
+            .or(self.carbohydrates_serving)
+            .or(self.fat_serving)
+            .or(self.fiber_serving)
+            .or(self.sugars_serving)
+            .or(self.sodium_serving)
+            .or(self.salt_serving)
+            .is_some()
+    }
+}
+
+fn normalize_serving_for_nutrition(
+    serving_size_amount: f64,
+    serving_size_unit: String,
+    nutriments: &OpenFoodFactsNutriments,
+) -> (f64, String) {
+    if serving_size_amount == 1.0
+        && serving_size_unit == "serving"
+        && nutriments.has_100g_values()
+        && !nutriments.has_serving_values()
+    {
+        return (100.0, "g".to_string());
+    }
+
+    (serving_size_amount, serving_size_unit)
+}
+
+fn scale_100g_value(value: f64, serving_size_amount: f64, serving_size_unit: &str) -> f64 {
+    if is_gram_unit(serving_size_unit) {
+        value * serving_size_amount / 100.0
+    } else {
+        value
+    }
+}
+
+fn is_gram_unit(unit: &str) -> bool {
+    matches!(unit.trim().to_lowercase().as_str(), "g" | "gram" | "grams")
 }
 
 fn parse_amount_and_unit(value: &str) -> Option<(f64, String)> {
@@ -872,13 +973,44 @@ mod tests {
 
         assert_eq!(draft.serving_size_amount, 50.0);
         assert_eq!(draft.serving_size_unit, "g");
-        assert_eq!(draft.calories_per_serving, 380.0);
-        assert_eq!(draft.protein_g, 13.0);
-        assert_eq!(draft.carbs_g, 67.0);
-        assert_eq!(draft.fat_g, 7.0);
-        assert_eq!(draft.fiber_g, Some(10.0));
-        assert_eq!(draft.sugar_g, Some(1.0));
-        assert_eq!(draft.sodium_mg, Some(393.4));
+        assert_eq!(draft.calories_per_serving, 190.0);
+        assert_eq!(draft.protein_g, 6.5);
+        assert_eq!(draft.carbs_g, 33.5);
+        assert_eq!(draft.fat_g, 3.5);
+        assert_eq!(draft.fiber_g, Some(5.0));
+        assert_eq!(draft.sugar_g, Some(0.5));
+        assert!((draft.sodium_mg.unwrap_or_default() - 196.7).abs() < 0.0001);
+    }
+
+    #[test]
+    fn uses_100g_serving_when_only_100g_values_exist() {
+        let draft = open_food_facts_draft(
+            "777",
+            OpenFoodFactsResponse {
+                status: Some(1),
+                product: Some(OpenFoodFactsProduct {
+                    product_name: Some("Rice".to_string()),
+                    brands: None,
+                    serving_quantity: None,
+                    serving_size: None,
+                    nutriments: Some(OpenFoodFactsNutriments {
+                        energy_kcal_100g: Some(360.0),
+                        proteins_100g: Some(7.0),
+                        carbohydrates_100g: Some(78.0),
+                        fat_100g: Some(1.0),
+                        ..Default::default()
+                    }),
+                }),
+            },
+        )
+        .expect("draft should be created");
+
+        assert_eq!(draft.serving_size_amount, 100.0);
+        assert_eq!(draft.serving_size_unit, "g");
+        assert_eq!(draft.calories_per_serving, 360.0);
+        assert_eq!(draft.protein_g, 7.0);
+        assert_eq!(draft.carbs_g, 78.0);
+        assert_eq!(draft.fat_g, 1.0);
     }
 
     #[test]

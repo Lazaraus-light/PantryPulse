@@ -1,8 +1,9 @@
-import { Check, Package, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { Check, Package, Plus, ScanBarcode, ShoppingCart, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
-import type { Food, Household, ShoppingList, ShoppingListItem } from "../../types";
+import type { Food, FoodDraftPayload, Household, ShoppingList, ShoppingListItem } from "../../types";
+import { FoodBarcodePicker } from "../add/FoodBarcodePicker";
 
 type ListDraft = {
   name: string;
@@ -48,6 +49,7 @@ export function ShoppingListsView({
   const [listDraft, setListDraft] = useState<ListDraft>(emptyListDraft);
   const [itemDraft, setItemDraft] = useState<ItemDraft>(emptyItemDraft);
   const [loading, setLoading] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const selectedList = useMemo(
     () => lists.find((list) => list.id === selectedId) ?? lists[0],
@@ -118,6 +120,26 @@ export function ShoppingListsView({
     } catch (error) {
       onError(error);
     }
+  }
+
+  async function addFoodToShoppingList(food: Food) {
+    if (!selectedList) {
+      return;
+    }
+    const updated = await api.createShoppingListItem(token, selectedList.id, {
+      food_id: food.id,
+      name: food.name,
+      quantity: 1,
+      quantity_unit: food.serving_size_unit || null,
+      source: "food"
+    });
+    replaceList(updated);
+    await onChanged("Scanned shopping item added.");
+  }
+
+  async function addDraftToShoppingList(foodDraft: FoodDraftPayload) {
+    const food = await api.createFood(token, foodDraft);
+    await addFoodToShoppingList(food);
   }
 
   async function updateItem(item: ShoppingListItem, payload: Record<string, unknown>) {
@@ -231,10 +253,26 @@ export function ShoppingListsView({
               <h2>{selectedList.name}</h2>
               <span>{selectedList.visibility} · {selectedList.status}</span>
             </div>
-            <button className="icon-button danger" onClick={() => void deleteList(selectedList.id)} type="button" aria-label="Delete shopping list">
-              <Trash2 size={17} />
-            </button>
+            <div className="row-actions">
+              <button className="secondary-button compact-button" onClick={() => setScannerOpen((open) => !open)} type="button">
+                <ScanBarcode size={16} />
+                Scan
+              </button>
+              <button className="icon-button danger" onClick={() => void deleteList(selectedList.id)} type="button" aria-label="Delete shopping list">
+                <Trash2 size={17} />
+              </button>
+            </div>
           </div>
+
+          {scannerOpen ? (
+            <FoodBarcodePicker
+              actionLabel="Add to list"
+              token={token}
+              onDraft={addDraftToShoppingList}
+              onError={onError}
+              onFood={addFoodToShoppingList}
+            />
+          ) : null}
 
           <div className="form-grid shopping-item-form">
             <label>

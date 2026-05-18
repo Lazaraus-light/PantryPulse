@@ -10,13 +10,16 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var settings: BridgeSettings
     private lateinit var bridge: SamsungHealthBridge
+    private lateinit var pairingInput: EditText
     private lateinit var baseUrlInput: EditText
+    private lateinit var providerInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var daysInput: EditText
     private lateinit var statusText: TextView
@@ -55,6 +58,27 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
+            text = "Pairing payload"
+            textSize = 14f
+            setPadding(0, dp(18), 0, dp(4))
+        })
+        pairingInput = EditText(this).apply {
+            hint = "{\"type\":\"pantrypulse.health_bridge.v1\",...}"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            setSingleLine(false)
+        }
+        content.addView(pairingInput)
+
+        content.addView(Button(this).apply {
+            text = "Apply pairing"
+            setOnClickListener { applyPairingPayload() }
+        })
+
+        content.addView(TextView(this).apply {
             text = "Backend URL"
             textSize = 14f
             setPadding(0, dp(18), 0, dp(4))
@@ -67,12 +91,24 @@ class MainActivity : Activity() {
         content.addView(baseUrlInput)
 
         content.addView(TextView(this).apply {
-            text = "Bearer token"
+            text = "Provider"
+            textSize = 14f
+            setPadding(0, dp(14), 0, dp(4))
+        })
+        providerInput = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine(true)
+            setText(SUPPORTED_PROVIDER_ID)
+        }
+        content.addView(providerInput)
+
+        content.addView(TextView(this).apply {
+            text = "Bridge token"
             textSize = 14f
             setPadding(0, dp(14), 0, dp(4))
         })
         tokenInput = EditText(this).apply {
-            hint = "Paste PantryPulse auth token"
+            hint = "Paste Settings > Devices token"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
@@ -124,25 +160,80 @@ class MainActivity : Activity() {
 
     private fun loadSettings() {
         baseUrlInput.setText(settings.baseUrl())
+        providerInput.setText(settings.providerId())
         tokenInput.setText(settings.bearerToken())
     }
 
     private fun saveSettings() {
-        settings.save(baseUrlInput.text.toString(), tokenInput.text.toString())
+        settings.save(
+            baseUrlInput.text.toString(),
+            tokenInput.text.toString(),
+            providerInput.text.toString()
+        )
         showStatus("Settings saved.")
+    }
+
+    private fun applyPairingPayload() {
+        val rawPayload = pairingInput.text.toString().trim()
+        if (rawPayload.isEmpty()) {
+            showStatus("Pairing payload is required.")
+            return
+        }
+
+        val payload = runCatching { parsePairingPayload(rawPayload) }
+            .getOrElse { error ->
+                showStatus(error.message ?: "Invalid pairing payload.")
+                return
+            }
+
+        if (payload.providerId != SUPPORTED_PROVIDER_ID) {
+            showStatus("Unsupported provider: ${payload.providerId}.")
+            return
+        }
+
+        baseUrlInput.setText(payload.baseUrl)
+        providerInput.setText(payload.providerId)
+        tokenInput.setText(payload.token)
+        pairingInput.setText("")
+        saveSettings()
+        showStatus("Pairing settings applied.")
+    }
+
+    private fun parsePairingPayload(rawPayload: String): BridgePairingPayload {
+        val payload = JSONObject(rawPayload)
+        if (payload.optString("type") != PAIRING_PAYLOAD_TYPE) {
+            throw IllegalArgumentException("Unsupported pairing payload.")
+        }
+
+        val baseUrl = payload.optString("base_url").trim().trimEnd('/')
+        val providerId = payload.optString("provider_id", SUPPORTED_PROVIDER_ID).trim()
+        val token = payload.optString("token").trim()
+        if (baseUrl.isEmpty() || token.isEmpty()) {
+            throw IllegalArgumentException("Pairing payload is missing backend URL or token.")
+        }
+        if (providerId.isEmpty()) {
+            throw IllegalArgumentException("Pairing payload is missing provider.")
+        }
+
+        return BridgePairingPayload(baseUrl, providerId, token)
     }
 
     private fun startSync() {
         val baseUrl = baseUrlInput.text.toString().trim()
+        val providerId = providerInput.text.toString().trim().ifBlank { SUPPORTED_PROVIDER_ID }
         val token = tokenInput.text.toString().trim()
         if (baseUrl.isEmpty() || token.isEmpty()) {
-            showStatus("Backend URL and bearer token are required.")
+            showStatus("Backend URL and bridge token are required.")
+            return
+        }
+        if (providerId != SUPPORTED_PROVIDER_ID) {
+            showStatus("Unsupported provider: $providerId.")
             return
         }
 
         saveSettings()
         val days = daysInput.text.toString().toIntOrNull() ?: 7
-        val client = PantryPulseClient(baseUrl, token)
+        val client = PantryPulseClient(baseUrl, token, providerId)
         bridge.ensurePermissions(
             this,
             ::showStatus,
@@ -164,5 +255,16 @@ class MainActivity : Activity() {
 
     private fun showStatus(message: String) {
         runOnUiThread { statusText.text = message }
+    }
+
+    private data class BridgePairingPayload(
+        val baseUrl: String,
+        val providerId: String,
+        val token: String
+    )
+
+    companion object {
+        private const val PAIRING_PAYLOAD_TYPE = "pantrypulse.health_bridge.v1"
+        private const val SUPPORTED_PROVIDER_ID = "samsung_health"
     }
 }

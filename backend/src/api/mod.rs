@@ -1,3 +1,4 @@
+pub mod account;
 pub mod admin;
 pub mod ai;
 pub mod auth;
@@ -29,6 +30,9 @@ use crate::{
         health::list_providers,
         health::daily_summary,
         health::create_sample,
+        health::list_bridge_tokens,
+        health::create_bridge_token,
+        health::revoke_bridge_token,
         health::sync_provider,
         ocr::list_drafts,
         ocr::create_draft,
@@ -45,6 +49,13 @@ use crate::{
         households::list_challenges,
         households::create_challenge,
         households::create_challenge_checkin,
+        account::export_account,
+        account::import_account,
+        account::delete_account,
+        auth::captcha,
+        auth::list_invitations,
+        auth::create_invitation,
+        auth::revoke_invitation,
         auth::register,
         auth::login,
         auth::me,
@@ -103,6 +114,9 @@ use crate::{
             health::CreateHealthSampleRequest,
             health::SyncHealthProviderRequest,
             health::SyncHealthProviderResponse,
+            health::HealthBridgeTokenDto,
+            health::CreateHealthBridgeTokenRequest,
+            health::CreateHealthBridgeTokenResponse,
             ocr::FoodEntryDraftDto,
             ocr::CreateOcrDraftRequest,
             ocr::ConfirmDraftRequest,
@@ -122,6 +136,13 @@ use crate::{
             households::CreateChallengeCheckinRequest,
             households::HouseholdChallengeDto,
             households::HouseholdChallengeCheckinDto,
+            account::DeleteAccountRequest,
+            account::ImportAccountRequest,
+            account::ImportAccountResponse,
+            auth::CaptchaChallengeResponse,
+            auth::CreateInvitationRequest,
+            auth::CreateInvitationResponse,
+            auth::InvitationDto,
             auth::RegisterRequest,
             auth::LoginRequest,
             auth::AuthResponse,
@@ -176,6 +197,7 @@ use crate::{
     ),
     tags(
         (name = "health", description = "Liveness and readiness"),
+        (name = "account", description = "User account export and deletion"),
         (name = "ocr", description = "Nutrition label OCR review drafts"),
         (name = "ai", description = "Optional AI-assisted food entry drafts"),
         (name = "households", description = "Household membership and sharing"),
@@ -196,6 +218,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/docs/openapi.json", get(openapi_json))
         .nest("/api/health", health::router())
+        .nest("/api/account", account::router())
         .nest("/api/ocr", ocr::router())
         .nest("/api/ai", ai::router())
         .nest("/api/households", households::router())

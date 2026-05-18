@@ -15,23 +15,24 @@ class BridgeSettings(context: Context) {
     private val preferences: SharedPreferences =
         context.getSharedPreferences("pantrypulse_bridge_settings", Context.MODE_PRIVATE)
 
-    fun save(baseUrl: String, token: String) {
-        preferences.edit()
+    fun save(baseUrl: String, token: String, providerId: String) {
+        val editor = preferences.edit()
             .putString("base_url", baseUrl.trim())
-            .apply()
+            .putString("provider_id", providerId.trim().ifBlank { DEFAULT_PROVIDER_ID })
 
         if (token.isNotBlank()) {
-            preferences.edit()
+            editor
                 .putString("bearer_token", encrypt(token.trim()))
-                .apply()
         } else {
-            preferences.edit()
+            editor
                 .remove("bearer_token")
-                .apply()
         }
+        editor.apply()
     }
 
     fun baseUrl(): String = preferences.getString("base_url", "") ?: ""
+
+    fun providerId(): String = preferences.getString("provider_id", DEFAULT_PROVIDER_ID) ?: DEFAULT_PROVIDER_ID
 
     fun bearerToken(): String {
         val encrypted = preferences.getString("bearer_token", null) ?: return ""
@@ -83,6 +84,7 @@ class BridgeSettings(context: Context) {
     private fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     companion object {
+        private const val DEFAULT_PROVIDER_ID = "samsung_health"
         private const val KEY_ALIAS = "pantrypulse_samsung_health_bridge"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }

@@ -1,8 +1,9 @@
-import { Package, Plus, Trash2 } from "lucide-react";
+import { Package, Plus, ScanBarcode, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
-import type { Food, Household, PantryItem } from "../../types";
+import type { Food, FoodDraftPayload, Household, PantryItem } from "../../types";
+import { FoodBarcodePicker } from "../add/FoodBarcodePicker";
 
 type PantryDraft = {
   food_id: string;
@@ -46,6 +47,7 @@ export function PantryView({
   const [items, setItems] = useState<PantryItem[]>([]);
   const [draft, setDraft] = useState<PantryDraft>(emptyDraft);
   const [loading, setLoading] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const lowStockItems = useMemo(() => items.filter((item) => item.is_low_stock), [items]);
   const expiringItems = useMemo(
@@ -91,6 +93,28 @@ export function PantryView({
     }
   }
 
+  async function addFoodToPantry(food: Food) {
+    const item = await api.createPantryItem(token, {
+      food_id: food.id,
+      name: food.name,
+      quantity: 1,
+      quantity_unit: food.serving_size_unit || null,
+      storage_location: null,
+      low_stock_threshold: null,
+      expires_on: null,
+      visibility: "private",
+      household_id: null,
+      notes: null
+    });
+    setItems((current) => [item, ...current]);
+    await onChanged("Scanned pantry item added.");
+  }
+
+  async function addDraftToPantry(foodDraft: FoodDraftPayload) {
+    const food = await api.createFood(token, foodDraft);
+    await addFoodToPantry(food);
+  }
+
   async function updateItem(item: PantryItem, payload: Record<string, unknown>) {
     try {
       const updated = await api.updatePantryItem(token, item.id, payload);
@@ -126,8 +150,20 @@ export function PantryView({
       <section className="panel">
         <div className="section-heading">
           <h2>Add item</h2>
-          <Plus size={20} />
+          <button className="secondary-button compact-button" onClick={() => setScannerOpen((open) => !open)} type="button">
+            <ScanBarcode size={16} />
+            Scan
+          </button>
         </div>
+        {scannerOpen ? (
+          <FoodBarcodePicker
+            actionLabel="Add to pantry"
+            token={token}
+            onDraft={addDraftToPantry}
+            onError={onError}
+            onFood={addFoodToPantry}
+          />
+        ) : null}
         <div className="form-grid">
           <label>
             Food

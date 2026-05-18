@@ -6,18 +6,21 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
-- User registration and login
+- CAPTCHA-protected user registration, optional invitation codes, and login
 - Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
 - Diary screen for date-based food log history and meal deletion
-- Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, and manual entry
+- Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, direct today logging, and manual entry
 - Goal editing
 - Health connection prompts, admin-only demo sync, and manual sample import
 - OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
 - Settings-owned safe status, admin-only provider diagnostics, theme, profile, and data views
-- Settings-owned shopping list management for private and household lists
-- Settings-owned pantry inventory management for private and household items
+- Settings-owned user invitation creation and revocation
+- Settings-owned account export, account import, and password-confirmed account deletion
+- Settings-owned health device bridge token management
+- Settings-owned shopping list management for private and household lists, including barcode scanning
+- Settings-owned pantry inventory management for private and household items, including barcode scanning
 - Settings-owned recipe creation/editing, reviewed external recipe import, pantry and goal-aware suggestions, pantry matching, recipe logging, and missing-ingredient shopping actions
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
@@ -38,7 +41,7 @@ Frontend code is now organized by app layer:
 The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are separated by product domain:
 
 - `auth`: JWT, password hashing, authenticated extractor
-- `api/auth`: registration and login
+- `api/auth`: CAPTCHA challenge, invitation codes, registration, and login
 - `api/foods`: local food database
 - `api/meals`: food logs and daily totals
 - `api/shopping_lists`: encrypted private and household shopping lists
@@ -51,6 +54,7 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/households`: encrypted household creation, membership listing, shared meals, recipes, challenges, and analytics
 - `api/admin`: runtime settings, admin-only provider diagnostics, and audit log
 - `api/federation`: federation status guardrails
+- `api/account`: authenticated account export, import, and deletion
 - `health/providers`: adapter interface for future wearable integrations
 - `ocr`: provider abstraction for local Tesseract, future AI-enhanced OCR, and future cloud OCR adapters
 
@@ -78,8 +82,13 @@ Core tables:
 - `shopping_list_items`
 - `pantry_items`
 - `recipes`
+- `account_invitations`
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
+
+Registration creates the first active user as admin and all later users as members. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens.
+
+Account export decrypts the authenticated user's encrypted payloads into a portable `pantrypulse.account_export.v1` JSON file. Account import accepts that file under a newly authenticated account, assigns fresh IDs, remaps restored relationships, and re-encrypts payloads with the active backend key. Raw bridge token secrets and audit log records are not restored.
 
 Health samples follow the same pattern. Exact sample timestamps and values are encrypted; provider ID and recorded date remain plaintext for adapter bookkeeping and daily dashboard queries.
 
@@ -106,13 +115,13 @@ Health providers are exposed through adapter descriptors:
 - `samsung_health`: Android Samsung Health bridge provider
 - `garmin`: future OAuth provider slot
 
-Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect or Samsung Health from the web app. The Samsung Health bridge lives in `mobile/android-samsung-health-bridge/`, uses the local Samsung Health Data SDK AAR, requests phone-side read permissions, aggregates selected samples on-device, and uploads them through the encrypted health sample API.
+Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect or Samsung Health from the web app. The Samsung Health bridge lives in `mobile/android-samsung-health-bridge/`, uses the local Samsung Health Data SDK AAR, requests phone-side read permissions, aggregates selected samples on-device, and uploads them through the encrypted health sample API. Users create scoped bridge tokens in `Settings > Devices`; the UI returns a QR code and copyable pairing payload containing the backend URL, provider ID, and one-time-visible bridge token. Those tokens can write health samples only for the selected provider.
 
 ## OCR And AI
 
 The Phase 3 implementation provides the review pipeline and draft storage. It includes a deterministic local parser for OCR/plain text and a gated AI draft endpoint. External OCR workers, cloud AI providers, and local model runners are adapter work that can feed the same encrypted draft table.
 
-The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically.
+The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically. The same scanner/lookup behavior is available for today's meals, pantry inventory, and shopping list items.
 
 ## Recipe Providers
 

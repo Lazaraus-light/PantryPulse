@@ -30,6 +30,8 @@ Important values:
 
 The Compose default `DATA_ENCRYPTION_KEY` is development-only. Production mode rejects it; generate a real key with `openssl rand -base64 32` and keep it backed up outside the repository.
 
+Compose defaults registration to `REGISTRATION_MODE=open` and `ALLOW_PUBLIC_REGISTRATION=true`. The first active account becomes admin; later registrations become normal users. Signed-in users can still create optional invitation codes from Settings > Profile.
+
 ## Build
 
 The backend image uses `rust:bookworm` for compatibility with current Rust dependency editions.

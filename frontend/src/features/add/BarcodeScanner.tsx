@@ -3,9 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
-import type { BarcodeLookupResponse, FoodDraftPayload } from "../../types";
+import type { BarcodeLookupResponse, Food, FoodDraftPayload } from "../../types";
 import { round } from "../../utils/format";
 import { DraftFoodFields } from "../ocr/OcrReviewForm";
+import {
+  defaultMealAmountState,
+  isMealAmountValid,
+  MealAmountControls,
+  type MealAmountBasis,
+  type MealAmountState,
+  servingMultiplierForAmount
+} from "./MealAmountControls";
 
 export function BarcodeScanner({
   token,
@@ -27,8 +35,7 @@ export function BarcodeScanner({
   const [barcode, setBarcode] = useState("");
   const [lookup, setLookup] = useState<BarcodeLookupResponse | null>(null);
   const [draft, setDraft] = useState<FoodDraftPayload | null>(null);
-  const [mealType, setMealType] = useState("snack");
-  const [servings, setServings] = useState(1);
+  const [amount, setAmount] = useState<MealAmountState>(defaultMealAmountState());
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,6 +122,7 @@ export function BarcodeScanner({
       const response = await api.lookupBarcode(token, cleaned);
       setLookup(response);
       setDraft(response.draft ?? null);
+      setAmount(defaultMealAmountState(response.food ?? response.draft));
       setScannerMessage(response.message);
     } catch (error) {
       onError(error);
@@ -130,13 +138,16 @@ export function BarcodeScanner({
     await lookupBarcode();
   }
 
-  async function logLocalFood(foodId: string) {
+  async function logLocalFood(food: Food) {
+    if (!isMealAmountValid(food, amount)) {
+      return;
+    }
     setBusy(true);
     try {
       await api.createMealLog(token, {
-        food_id: foodId,
-        meal_type: mealType,
-        serving_multiplier: Number(servings)
+        food_id: food.id,
+        meal_type: amount.mealType,
+        serving_multiplier: servingMultiplierForAmount(food, amount)
       });
       await onLogged();
     } catch (error) {
@@ -153,7 +164,7 @@ export function BarcodeScanner({
     setBusy(true);
     try {
       const food = await api.createFood(token, draft);
-      await logLocalFood(food.id);
+      await logLocalFood(food);
     } catch (error) {
       onError(error);
       setBusy(false);
@@ -175,7 +186,7 @@ export function BarcodeScanner({
         <div className="scan-actions">
           <button className="primary-button" disabled={busy || cameraActive} onClick={startCamera} type="button">
             <Camera size={18} />
-            Open camera
+            Scan and apply
           </button>
           <button className="icon-button" disabled={!cameraActive} onClick={stopCamera} type="button" aria-label="Stop camera">
             <Camera size={18} />
@@ -198,7 +209,7 @@ export function BarcodeScanner({
           </label>
           <button className="primary-button" disabled={busy || !barcode.trim()} type="submit">
             <Search size={18} />
-            Lookup barcode
+            Apply barcode
           </button>
         </form>
       </section>
@@ -210,12 +221,17 @@ export function BarcodeScanner({
             <StatusPill label={lookup.source} tone="accent" />
           </div>
           <p className="empty-state">
-            {round(lookup.food.calories_per_serving)} kcal · {round(lookup.food.protein_g)}p / {round(lookup.food.carbs_g)}c / {round(lookup.food.fat_g)}f
+            {round(lookup.food.calories_per_serving)} kcal · {round(lookup.food.protein_g)}p / {round(lookup.food.carbs_g)}c / {round(lookup.food.fat_g)}f per {round(lookup.food.serving_size_amount)} {lookup.food.serving_size_unit}
           </p>
-          <LogControls mealType={mealType} servings={servings} onMealType={setMealType} onServings={setServings} />
-          <button className="primary-button" disabled={busy} onClick={() => logLocalFood(lookup.food!.id)} type="button">
+          <MealAmountControls food={lookup.food} value={amount} onChange={setAmount} />
+          <button
+            className="primary-button"
+            disabled={busy || !isMealAmountValid(lookup.food, amount)}
+            onClick={() => logLocalFood(lookup.food!)}
+            type="button"
+          >
             <Plus size={18} />
-            Log this food
+            Add to today's meals
           </button>
         </section>
       ) : null}
@@ -227,10 +243,15 @@ export function BarcodeScanner({
             <StatusPill label={lookup?.source ?? "draft"} tone="warn" />
           </div>
           <DraftFoodFields value={draft} onChange={setDraft} />
-          <LogControls mealType={mealType} servings={servings} onMealType={setMealType} onServings={setServings} />
-          <button className="primary-button" disabled={busy} onClick={saveDraftAndLog} type="button">
+          <MealAmountControls food={draftToAmountBasis(draft)} value={amount} onChange={setAmount} />
+          <button
+            className="primary-button"
+            disabled={busy || !isMealAmountValid(draftToAmountBasis(draft), amount)}
+            onClick={saveDraftAndLog}
+            type="button"
+          >
             <Plus size={18} />
-            Save and log
+            Save and add to today
           </button>
         </section>
       ) : null}
@@ -273,32 +294,14 @@ function messageForCameraError(error: unknown) {
   return "Camera scanning could not start. Enter the barcode manually or use nutrition scan.";
 }
 
-function LogControls({
-  mealType,
-  servings,
-  onMealType,
-  onServings
-}: {
-  mealType: string;
-  servings: number;
-  onMealType: (value: string) => void;
-  onServings: (value: number) => void;
-}) {
-  return (
-    <div className="number-grid review-actions">
-      <label>
-        Meal
-        <select value={mealType} onChange={(event) => onMealType(event.target.value)}>
-          <option value="breakfast">Breakfast</option>
-          <option value="lunch">Lunch</option>
-          <option value="dinner">Dinner</option>
-          <option value="snack">Snack</option>
-        </select>
-      </label>
-      <label>
-        Servings
-        <input value={servings} onChange={(event) => onServings(Number(event.target.value))} type="number" min="0.1" step="0.1" />
-      </label>
-    </div>
-  );
+function draftToAmountBasis(draft: FoodDraftPayload): MealAmountBasis {
+  return {
+    serving_size_amount: draft.serving_size_amount,
+    serving_size_unit: draft.serving_size_unit,
+    calories_per_serving: draft.calories_per_serving,
+    protein_g: draft.protein_g,
+    carbs_g: draft.carbs_g,
+    fat_g: draft.fat_g,
+    fiber_g: draft.fiber_g ?? 0
+  };
 }

@@ -32,7 +32,7 @@ export function AdminView({
         <dl className="settings-list">
           <div><dt>Mode</dt><dd>{adminSettings?.app_mode ?? "local"}</dd></div>
           <div><dt>Registration</dt><dd>{formatRegistration(adminSettings)}</dd></div>
-          <div><dt>Public registration</dt><dd>{String(adminSettings?.allow_public_registration ?? false)}</dd></div>
+          <div><dt>New users</dt><dd>Member accounts</dd></div>
           <div><dt>Federation</dt><dd>{String(federation?.enabled ?? false)}</dd></div>
         </dl>
       </section>
@@ -65,7 +65,7 @@ function formatRegistration(adminSettings: AdminSettings | null) {
     return "Open user registration";
   }
   if (adminSettings?.registration_mode === "first_user_then_invite") {
-    return "First account, then invite only";
+    return "User registration";
   }
   return adminSettings?.registration_mode ?? "User registration";
 }

@@ -8,7 +8,11 @@ Use `Authorization: Bearer <token>` for authenticated endpoints.
 
 ### `POST /api/auth/register`
 
-Creates an account. If no active users exist, the created account receives admin permissions.
+Creates an account after a CAPTCHA challenge is solved. If no active users exist, the created account receives admin permissions. Later registrations are normal member accounts. `invite_token` is optional and marks a matching invitation as accepted when supplied.
+
+### `GET /api/auth/captcha`
+
+Returns a short-lived registration challenge with `question`, `token`, and `expires_at`. Registration must submit the returned `captcha_token` and the user's `captcha_answer`.
 
 ### `POST /api/auth/login`
 
@@ -18,6 +22,26 @@ Returns a JWT and user profile.
 
 Returns the authenticated user. Responses include `is_admin`; the raw role string is omitted for non-admin users.
 
+### Invitations
+
+- `GET /api/auth/invitations`
+- `POST /api/auth/invitations`
+- `DELETE /api/auth/invitations/{invitation_id}`
+
+Authenticated users can create invitation codes from Settings > Profile. Invitation metadata is encrypted, invite tokens are stored only as HMAC blind indexes, and the raw invite code is returned only when the invitation is created. Invitations can optionally be restricted to one email address, expire after 1-90 days, and can be revoked before use.
+
+## Account
+
+- `GET /api/account/export`
+- `POST /api/account/import`
+- `DELETE /api/account`
+
+`GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included.
+
+`POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped.
+
+`DELETE /api/account` requires the current password and `confirmation: "DELETE"`. It removes the user account, cascades private user-owned records, deletes private local foods owned by the user, anonymizes retained shared records through foreign-key `SET NULL`, and removes households left with no members.
+
 ## Health
 
 - `GET /api/health/live`
@@ -25,6 +49,9 @@ Returns the authenticated user. Responses include `is_admin`; the raw role strin
 - `GET /api/health/providers`
 - `GET /api/health/daily?date=YYYY-MM-DD`
 - `POST /api/health/samples`
+- `GET /api/health/bridge-tokens`
+- `POST /api/health/bridge-tokens`
+- `DELETE /api/health/bridge-tokens/{token_id}`
 - `POST /api/health/sync`
 
 Health samples are encrypted before storage. Daily health queries use a plaintext date bucket, then decrypt matching samples in the backend.
@@ -38,7 +65,7 @@ Supported sample kinds:
 - `sleep_minutes`
 - `body_fat_percent`
 
-Direct backend sync is currently available for the `mock` provider. Health Connect and Samsung Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. The Samsung Health Android bridge posts selected samples to `POST /api/health/samples` with `provider_id: samsung_health`; the backend stores those samples encrypted and marks the user's Samsung Health connection as connected after a successful insert. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
+Direct backend sync is currently available for the `mock` provider. Health Connect and Samsung Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. `POST /api/health/bridge-tokens` creates a scoped provider token that can only write health samples; the raw token is returned only in that creation response. The frontend packages that token with the backend URL and provider ID as a QR/copy pairing payload for native bridges. The Samsung Health Android bridge posts selected samples to `POST /api/health/samples` with `provider_id: samsung_health`; the backend stores those samples encrypted and marks the user's Samsung Health connection as connected after a successful insert. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
 
 ## Foods
 
@@ -51,7 +78,7 @@ Direct backend sync is currently available for the `mock` provider. Health Conne
 
 Foods are local to the creating user unless explicitly shared with a household or promoted instance-wide by an admin.
 
-Barcode lookup checks encrypted local/user-accessible foods first. If no local match exists, it returns an Open Food Facts import draft when available. External lookup results are not auto-saved; the frontend must show the draft for review before creating a local food.
+Barcode lookup checks encrypted local/user-accessible foods first. If no local match exists, it returns an Open Food Facts import draft when available. External lookup results are not auto-saved; the frontend must show the draft for review before creating a local food. The same lookup flow is used for meal logging, pantry item scanning, and shopping list scanning.
 
 Favorites are stored per user in `food_favorites`, so a user can pin their own foods as well as household or instance foods they can access. Favoriting does not change food visibility or encrypted food payloads.
 

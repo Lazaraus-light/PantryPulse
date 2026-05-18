@@ -8,7 +8,7 @@ This Android bridge reads Samsung Health data on the user's phone and uploads da
 - Samsung Health 6.30.2 or newer.
 - Java 17 and Android Studio/Gradle.
 - `samsung health sdk/libs/samsung-health-data-api-1.1.0.aar` in the repository root.
-- A PantryPulse bearer token for the user whose data is being synced.
+- A PantryPulse health bridge pairing payload created from `Settings > Devices`.
 
 Samsung Health Data SDK does not support emulators, so use a physical Android device.
 
@@ -22,10 +22,13 @@ Open `mobile/android-samsung-health-bridge` in Android Studio and build the `app
 
 ## Sync Flow
 
-1. Enter the PantryPulse backend URL.
-2. Paste a PantryPulse bearer token.
-3. Tap `Connect Samsung Health` and approve read permissions.
-4. Tap `Sync`.
+1. Create a Samsung Health bridge token in PantryPulse under `Settings > Devices`.
+2. Scan the QR code with a trusted QR reader or copy the pairing payload.
+3. Paste the pairing payload into the Android bridge and tap `Apply pairing`.
+4. Tap `Connect Samsung Health` and approve read permissions.
+5. Tap `Sync`.
+
+Manual setup is still available by entering the backend URL, provider ID, and bridge token directly.
 
 The bridge uploads:
 
@@ -37,6 +40,8 @@ The bridge uploads:
 - `body_fat_percent`
 
 Samples are sent with `provider_id: samsung_health` to `/api/health/samples`. PantryPulse encrypts the sample payload at rest in backend storage.
+
+Bridge tokens are scoped to health sample writes for a single provider. They cannot be used as normal web session tokens.
 
 ## Local Development Notes
 

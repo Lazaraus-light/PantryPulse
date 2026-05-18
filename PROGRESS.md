@@ -1,5 +1,45 @@
 # PantryPulse Progress
 
+## Account Portability, Registration CAPTCHA, And Scanner Expansion
+
+### Completed
+
+- Verified account deletion is scoped to the authenticated bearer-token user; the API accepts no target user id and deletes with `auth.user.id`.
+- Added `GET /api/auth/captcha` and required CAPTCHA token/answer fields for account registration.
+- Changed registration so the first active user becomes admin and every later registration becomes a normal member account.
+- Added authenticated invitation creation, listing, and revocation under Settings > Profile.
+- Invitation codes can optionally be restricted to one email address and are accepted during registration without granting admin permissions.
+- Added `POST /api/account/import` for restoring a previous `pantrypulse.account_export.v1` file into the currently authenticated account.
+- Account import assigns fresh IDs, re-binds ownership to the current user, remaps restored food/pantry/recipe/shopping/household relationships, and skips bridge token secrets plus audit log references.
+- Added Settings > Data upload UI so users can export, delete, later create a new account, and import the previous export.
+- Added camera barcode scanning to Settings > Pantry for scanned pantry item creation.
+- Added camera barcode scanning to Settings > Shopping for scanned shopping item creation.
+- Reused the existing local-first/Open Food Facts barcode lookup path for meal, pantry, and shopping scanning.
+- Updated API, architecture, security, README, changelog, and progress documentation.
+
+### API Changes
+
+- Added `GET /api/auth/captcha`.
+- Extended `POST /api/auth/register` with `captcha_token` and `captcha_answer`.
+- Added `GET /api/auth/invitations`.
+- Added `POST /api/auth/invitations`.
+- Added `DELETE /api/auth/invitations/{invitation_id}`.
+- Added `POST /api/account/import`.
+
+### Verification
+
+- `npm run build` succeeds for the frontend.
+- `npm run test` passes 15 frontend tests.
+- `docker run ... cargo test` passes 18 backend unit tests.
+- `git diff --check` passes.
+- `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
+- `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
+- `curl http://127.0.0.1:8080/api/auth/captcha` returns a signed challenge.
+- `curl http://127.0.0.1:8080/api/auth/invitations` without a token returns `missing authorization header`.
+- `curl http://127.0.0.1:8080/api/account/export` without a token returns `missing authorization header`.
+- `curl -k https://127.0.0.1:3443/` returns HTTP `200`.
+- `docker compose exec ... \d account_invitations` confirms the invitation table and indexes exist.
+
 ## Phase 1 Foundation Started
 
 ### Completed
@@ -21,10 +61,7 @@
 ### Remaining
 
 - Add passkeys/WebAuthn.
-- Add invitation-based registration.
-- Add barcode camera scanner in the frontend.
 - Add household membership and shared foods.
-- Add import/export flows.
 - Add OCR review workflow.
 - Add health provider implementations.
 - Add automated backend and frontend test suites.
@@ -92,6 +129,8 @@
 - Added direct mock provider sync for local validation.
 - Added manual health sample import endpoint for bridge/export flows.
 - Added Android Samsung Health bridge scaffold for phone-side permissions, daily sample reads, and encrypted backend upload.
+- Added scoped health bridge tokens with blind-index lookup, encrypted metadata, expiry, revocation, and Settings > Devices QR/payload pairing management.
+- Added backend tests for bridge token creation, expiry, revocation, scoped sample writes, and rejection as normal session tokens.
 - Mark Samsung Health bridge uploads as connected after successful backend sample insert.
 - Added daily health summary endpoint with decrypted totals.
 - Added frontend Health tab with provider status, mock sync, manual sample entry, daily totals, and sample list.
@@ -128,20 +167,27 @@
 - Added `GET /api/health/providers`.
 - Added `GET /api/health/daily`.
 - Added `POST /api/health/samples`.
+- Added `GET /api/health/bridge-tokens`.
+- Added `POST /api/health/bridge-tokens`.
+- Added `DELETE /api/health/bridge-tokens/{token_id}`.
 - Added `POST /api/health/sync`.
 
 ### Database Changes
 
 - Added migration `0003_health_integrations.sql`.
+- Added migration `0010_health_bridge_tokens.sql`.
 - Added `health_connections`.
 - Added `health_samples`.
+- Added `health_bridge_tokens`.
 
 ### Verification
 
 - `docker compose config` succeeds.
 - `npm run build` succeeds for the frontend.
 - `npm audit --audit-level=high` reports zero vulnerabilities.
-- Backend compile and formatting checks remain pending because Rust/Cargo/rustfmt are not installed and Docker daemon access is unavailable.
+- `docker run --network pantrypulse_default ... cargo test api::health::tests:: -- --test-threads=1` passes bridge token integration tests against PostgreSQL when `PANTRYPULSE_TEST_DATABASE_URL` is set.
+- `docker compose up -d --build` succeeds and serves the rebuilt backend/frontend stack.
+- Host-side Rust formatting checks remain pending because Rust/Cargo/rustfmt are not installed locally.
 
 ## Phase 3 OCR, AI, And Household Sharing Foundation
 
@@ -346,7 +392,9 @@
 - Split `AppPages.tsx` into focused page and feature modules; the old file now only re-exports active views.
 - Removed obsolete pre-v2 Log and Scan page implementations.
 - Added scanner reliability handling for unsupported cameras, denied permissions, camera-in-use errors, duplicate barcode debounce, in-flight lookup protection, stale result clearing, and clear not-found fallbacks into manual entry or nutrition scan.
+- Added direct barcode-to-today meal logging with shared portion/gram amount controls and macro previews.
 - Added per-user favorite foods with `food_favorites`, `PATCH /api/foods/{food_id}/favorite`, `is_favorite` food responses, and quick-add favorite toggles.
+- Added Settings > Data account export and password-confirmed account deletion backed by `/api/account/export` and `DELETE /api/account`.
 - Changed macro targets to use frontend calorie percentages for protein, carbs, and fat, with grams derived from target calories for the existing backend API.
 - Added backend unit tests for Open Food Facts barcode import draft mapping.
 - Added frontend Vitest coverage for macro percentage conversion and GoalsView calorie-scaled save payloads.

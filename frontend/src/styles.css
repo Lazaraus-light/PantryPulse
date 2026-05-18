@@ -431,7 +431,9 @@ textarea {
   font-weight: 900;
 }
 
-.primary-button:disabled {
+.primary-button:disabled,
+.secondary-button:disabled,
+.secondary-button.disabled {
   cursor: wait;
   opacity: 0.65;
 }
@@ -553,6 +555,63 @@ textarea {
   margin-top: 16px;
 }
 
+.file-action {
+  position: relative;
+  cursor: pointer;
+}
+
+.file-action input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.captcha-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 10px;
+  align-items: end;
+}
+
+.data-action-stack {
+  display: grid;
+  gap: 18px;
+}
+
+.danger-zone {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.danger-button {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.token-box,
+.invitation-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.invitation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.invitation-row span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .notice {
   padding: 10px 12px;
   border: 1px solid var(--warn-border);
@@ -640,6 +699,56 @@ textarea {
 
 .review-actions {
   margin: 14px 0;
+}
+
+.meal-amount-controls {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.amount-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 44px;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.amount-toggle button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 900;
+}
+
+.amount-toggle button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.amount-toggle button:disabled {
+  opacity: 0.45;
+}
+
+.amount-preview {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.amount-preview span {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-weight: 700;
 }
 
 .household-create,
@@ -754,6 +863,67 @@ textarea {
   flex-shrink: 0;
 }
 
+.bridge-token-output,
+.bridge-token-list {
+  margin-top: 14px;
+}
+
+.bridge-pairing-output {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.bridge-pairing-qr-shell {
+  width: min(100%, 220px);
+  aspect-ratio: 1;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+}
+
+.bridge-pairing-qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  shape-rendering: crispEdges;
+}
+
+.bridge-pairing-details {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bridge-pairing-details span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.bridge-token-output {
+  display: grid;
+  gap: 10px;
+}
+
+.bridge-token-output textarea,
+.bridge-pairing-details textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+@media (min-width: 700px) {
+  .bridge-pairing-output {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+
 .metric-card svg {
   color: var(--primary-accent);
 }
@@ -816,11 +986,33 @@ textarea {
   object-fit: cover;
 }
 
+.compact-scanner {
+  min-height: 150px;
+}
+
+.compact-scanner video {
+  min-height: 150px;
+}
+
 .scan-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   margin: 12px 0;
+}
+
+.scan-result {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.scan-result span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .fallback-actions {
@@ -854,6 +1046,13 @@ textarea {
   min-height: 38px;
   padding: 8px 10px;
   font-size: 13px;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .icon-button.danger {

@@ -6,7 +6,8 @@ import java.net.URL
 
 class PantryPulseClient(
     baseUrl: String,
-    private val bearerToken: String
+    private val bearerToken: String,
+    private val providerId: String = "samsung_health"
 ) {
     private val samplesUrl = "${baseUrl.trimEnd('/')}/api/health/samples"
 
@@ -56,7 +57,7 @@ class PantryPulseClient(
         metadata.forEach { (key, value) -> metadataJson.put(key, value) }
 
         return JSONObject()
-            .put("provider_id", "samsung_health")
+            .put("provider_id", providerId)
             .put("source_sample_id", sourceSampleId)
             .put("kind", kind)
             .put("value", value)

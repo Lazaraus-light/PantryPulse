@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, HashMap};
 
+use argon2::password_hash::rand_core::{OsRng, RngCore};
+use async_trait::async_trait;
 use axum::{
-    extract::{Query, State},
-    routing::{get, post},
+    extract::{FromRequestParts, Path, Query, State},
+    http::{header::AUTHORIZATION, request::Parts, StatusCode},
+    routing::{delete, get, post},
     Json, Router,
 };
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -11,7 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    auth::AuthenticatedUser,
+    auth::{decode_token, find_user_by_id, AuthenticatedUser, UserDto},
     error::{AppError, ErrorResponse},
     health::providers::{
         provider_by_id, provider_descriptors, HealthProviderError, HealthSample,
@@ -27,6 +30,8 @@ pub fn router() -> Router<AppState> {
         .route("/providers", get(list_providers))
         .route("/daily", get(daily_summary))
         .route("/samples", post(create_sample))
+        .route("/bridge-tokens", get(list_bridge_tokens).post(create_bridge_token))
+        .route("/bridge-tokens/:token_id", delete(revoke_bridge_token))
         .route("/sync", post(sync_provider))
 }
 
@@ -113,6 +118,31 @@ pub struct SyncHealthProviderResponse {
     pub samples: Vec<HealthSampleDto>,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HealthBridgeTokenDto {
+    pub id: Uuid,
+    pub provider_id: String,
+    pub label: String,
+    pub scopes: Vec<String>,
+    pub expires_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct CreateHealthBridgeTokenRequest {
+    pub provider_id: Option<String>,
+    pub label: Option<String>,
+    pub expires_in_days: Option<i64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CreateHealthBridgeTokenResponse {
+    pub token: String,
+    pub bridge_token: HealthBridgeTokenDto,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct HealthSamplePrivateData {
     kind: String,
@@ -127,6 +157,12 @@ struct HealthConnectionPrivateData {
     capabilities: Vec<String>,
     connection_mode: String,
     last_message: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct HealthBridgeTokenPrivateData {
+    label: String,
+    scopes: Vec<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -152,6 +188,96 @@ impl EncryptedHealthSampleRecord {
             recorded_at: private.recorded_at,
             metadata: private.metadata,
             created_at: self.created_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct EncryptedHealthBridgeTokenRecord {
+    id: Uuid,
+    provider_id: String,
+    token_ciphertext: Vec<u8>,
+    expires_at: DateTime<Utc>,
+    last_used_at: Option<DateTime<Utc>>,
+    revoked_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+}
+
+impl EncryptedHealthBridgeTokenRecord {
+    fn decrypt(self, state: &AppState) -> Result<HealthBridgeTokenDto, AppError> {
+        let private: HealthBridgeTokenPrivateData = state
+            .crypto
+            .decrypt_json("health.bridge_tokens.v1", &self.token_ciphertext)?;
+
+        Ok(HealthBridgeTokenDto {
+            id: self.id,
+            provider_id: self.provider_id,
+            label: private.label,
+            scopes: private.scopes,
+            expires_at: self.expires_at,
+            last_used_at: self.last_used_at,
+            revoked_at: self.revoked_at,
+            created_at: self.created_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct HealthBridgeTokenAuthRecord {
+    id: Uuid,
+    user_id: Uuid,
+    provider_id: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct HealthSampleWriter {
+    user: UserDto,
+    bridge_provider_id: Option<String>,
+}
+
+#[async_trait]
+impl FromRequestParts<AppState> for HealthSampleWriter {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| AppError::unauthorized("missing authorization header"))?;
+
+        if token.starts_with("pp_hb_") {
+            let record = health_bridge_token_auth_record(state, &token).await?;
+            sqlx::query("UPDATE health_bridge_tokens SET last_used_at = now() WHERE id = $1")
+                .bind(record.id)
+                .execute(&state.pool)
+                .await?;
+            let user = find_user_by_id(state, record.user_id).await?;
+            if !user.is_active {
+                return Err(AppError::unauthorized("user is not active"));
+            }
+            return Ok(Self {
+                user: user.into(),
+                bridge_provider_id: Some(record.provider_id),
+            });
+        }
+
+        let claims = decode_token(&token, state)?;
+        let user_id = Uuid::parse_str(&claims.sub)
+            .map_err(|_| AppError::unauthorized("invalid session subject"))?;
+        let user = find_user_by_id(state, user_id).await?;
+        if !user.is_active {
+            return Err(AppError::unauthorized("user is not active"));
+        }
+
+        Ok(Self {
+            user: user.into(),
+            bridge_provider_id: None,
         })
     }
 }
@@ -291,7 +417,7 @@ pub async fn daily_summary(
 )]
 pub async fn create_sample(
     State(state): State<AppState>,
-    auth: AuthenticatedUser,
+    writer: HealthSampleWriter,
     Json(payload): Json<CreateHealthSampleRequest>,
 ) -> Result<Json<HealthSampleDto>, AppError> {
     if payload.value < 0.0 {
@@ -312,11 +438,20 @@ pub async fn create_sample(
         recorded_at: payload.recorded_at.unwrap_or_else(Utc::now),
         metadata: payload.metadata.unwrap_or_default(),
     };
-    let provider_id = payload.provider_id.unwrap_or_else(|| "manual".to_string());
+    let provider_id = payload
+        .provider_id
+        .unwrap_or_else(|| writer.bridge_provider_id.clone().unwrap_or_else(|| "manual".to_string()));
+    if let Some(bridge_provider_id) = writer.bridge_provider_id.as_deref() {
+        if provider_id != bridge_provider_id {
+            return Err(AppError::forbidden(
+                "bridge token is scoped to a different health provider",
+            ));
+        }
+    }
 
     let sample = insert_health_sample(
         &state,
-        auth.user.id,
+        writer.user.id,
         &provider_id,
         payload.source_sample_id.as_deref(),
         &private,
@@ -327,11 +462,147 @@ pub async fn create_sample(
     if let Some(provider) = provider_by_id(&state.config, &provider_id) {
         let descriptor = provider.descriptor();
         if descriptor.enabled && descriptor.id != "mock" {
-            upsert_connection(&state, auth.user.id, &descriptor, "connected").await?;
+            upsert_connection(&state, writer.user.id, &descriptor, "connected").await?;
         }
     }
 
     Ok(Json(sample))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/health/bridge-tokens",
+    tag = "health",
+    responses((status = 200, body = [HealthBridgeTokenDto]), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_bridge_tokens(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<Vec<HealthBridgeTokenDto>>, AppError> {
+    let rows = sqlx::query_as::<_, EncryptedHealthBridgeTokenRecord>(
+        r#"
+        SELECT id, provider_id, token_ciphertext, expires_at, last_used_at, revoked_at, created_at
+        FROM health_bridge_tokens
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        "#,
+    )
+    .bind(auth.user.id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let tokens = rows
+        .into_iter()
+        .map(|row| row.decrypt(&state))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(tokens))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/health/bridge-tokens",
+    tag = "health",
+    request_body = CreateHealthBridgeTokenRequest,
+    responses((status = 200, body = CreateHealthBridgeTokenResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn create_bridge_token(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<CreateHealthBridgeTokenRequest>,
+) -> Result<Json<CreateHealthBridgeTokenResponse>, AppError> {
+    let provider_id = payload
+        .provider_id
+        .unwrap_or_else(|| "samsung_health".to_string());
+    let provider = provider_by_id(&state.config, &provider_id)
+        .ok_or_else(|| AppError::not_found("health provider was not found"))?;
+    let descriptor = provider.descriptor();
+
+    if !descriptor.enabled {
+        return Err(AppError::forbidden("health provider is disabled"));
+    }
+    if !descriptor.connection_mode.contains("bridge") {
+        return Err(AppError::bad_request(
+            "health provider does not support bridge tokens",
+        ));
+    }
+
+    let expires_in_days = payload.expires_in_days.unwrap_or(180).clamp(1, 365);
+    let expires_at = Utc::now() + Duration::days(expires_in_days);
+    let label = payload
+        .label
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("{} bridge", descriptor.display_name));
+    let scopes = vec!["health:samples:write".to_string()];
+    let raw_token = generate_bridge_token();
+    let token_blind_index = state
+        .crypto
+        .blind_index("health.bridge_token.v1", &raw_token)?;
+    let private = HealthBridgeTokenPrivateData {
+        label,
+        scopes: scopes.clone(),
+    };
+    let token_ciphertext = state
+        .crypto
+        .encrypt_json("health.bridge_tokens.v1", &private)?;
+
+    let row = sqlx::query_as::<_, EncryptedHealthBridgeTokenRecord>(
+        r#"
+        INSERT INTO health_bridge_tokens (
+            id, user_id, provider_id, token_blind_index, token_ciphertext, expires_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING id, provider_id, token_ciphertext, expires_at, last_used_at, revoked_at, created_at
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(auth.user.id)
+    .bind(descriptor.id)
+    .bind(token_blind_index)
+    .bind(token_ciphertext)
+    .bind(expires_at)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(CreateHealthBridgeTokenResponse {
+        token: raw_token,
+        bridge_token: row.decrypt(&state)?,
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/health/bridge-tokens/{token_id}",
+    tag = "health",
+    params(("token_id" = Uuid, Path, description = "Bridge token id")),
+    responses((status = 204), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn revoke_bridge_token(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(token_id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE health_bridge_tokens
+        SET revoked_at = now()
+        WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+        "#,
+    )
+    .bind(token_id)
+    .bind(auth.user.id)
+    .execute(&state.pool)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found("health bridge token was not found"));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -559,5 +830,329 @@ fn provider_error(error: HealthProviderError) -> AppError {
             AppError::bad_request(format!("unsupported health sample kind: {kind}"))
         }
         HealthProviderError::SyncFailed(message) => AppError::bad_request(message),
+    }
+}
+
+async fn health_bridge_token_auth_record(
+    state: &AppState,
+    token: &str,
+) -> Result<HealthBridgeTokenAuthRecord, AppError> {
+    let token_blind_index = state.crypto.blind_index("health.bridge_token.v1", token)?;
+    sqlx::query_as::<_, HealthBridgeTokenAuthRecord>(
+        r#"
+        SELECT id, user_id, provider_id
+        FROM health_bridge_tokens
+        WHERE token_blind_index = $1
+          AND revoked_at IS NULL
+          AND expires_at > now()
+        "#,
+    )
+    .bind(token_blind_index)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::unauthorized("invalid or expired health bridge token"))
+}
+
+fn generate_bridge_token() -> String {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    format!("pp_hb_{}", hex::encode(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{extract::FromRequestParts, http::Request};
+    use sqlx::postgres::PgPoolOptions;
+
+    use super::*;
+    use crate::{
+        auth::{UserPrivateData, UserRecord},
+        config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY},
+    };
+
+    #[tokio::test]
+    async fn bridge_token_create_list_revoke_and_expire() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let auth = AuthenticatedUser {
+            user: user.clone().into(),
+        };
+
+        let response = create_bridge_token(
+            State(state.clone()),
+            auth.clone(),
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("samsung_health".to_string()),
+                label: Some("Test phone".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0;
+
+        assert!(response.token.starts_with("pp_hb_"));
+        assert_eq!(response.bridge_token.provider_id, "samsung_health");
+        assert_eq!(response.bridge_token.label, "Test phone");
+        assert_eq!(response.bridge_token.scopes, vec!["health:samples:write"]);
+
+        let tokens = list_bridge_tokens(State(state.clone()), auth.clone())
+            .await
+            .expect("bridge token list should load")
+            .0;
+        assert!(tokens.iter().any(|token| token.id == response.bridge_token.id));
+
+        health_bridge_token_auth_record(&state, &response.token)
+            .await
+            .expect("fresh bridge token should authenticate");
+
+        sqlx::query("UPDATE health_bridge_tokens SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(response.bridge_token.id)
+            .execute(&state.pool)
+            .await
+            .expect("test should expire bridge token");
+        assert_unauthorized(
+            health_bridge_token_auth_record(&state, &response.token).await,
+            "expired bridge token should be rejected",
+        );
+
+        let second_response = create_bridge_token(
+            State(state.clone()),
+            auth.clone(),
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("samsung_health".to_string()),
+                label: Some("Revoked phone".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("second bridge token should be created")
+        .0;
+        revoke_bridge_token(
+            State(state.clone()),
+            auth,
+            Path(second_response.bridge_token.id),
+        )
+        .await
+        .expect("bridge token should revoke");
+        assert_unauthorized(
+            health_bridge_token_auth_record(&state, &second_response.token).await,
+            "revoked bridge token should be rejected",
+        );
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
+    async fn bridge_token_can_write_only_scoped_provider_samples() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let auth = AuthenticatedUser {
+            user: user.clone().into(),
+        };
+        let response = create_bridge_token(
+            State(state.clone()),
+            auth,
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("samsung_health".to_string()),
+                label: Some("Scoped phone".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0;
+
+        let writer = bridge_writer_from_token(&state, &response.token).await;
+        let wrong_provider = create_sample(
+            State(state.clone()),
+            writer,
+            Json(CreateHealthSampleRequest {
+                provider_id: Some("garmin".to_string()),
+                source_sample_id: Some(format!("wrong-provider-{}", Uuid::new_v4())),
+                kind: "steps".to_string(),
+                value: 100.0,
+                unit: "count".to_string(),
+                recorded_at: Some(Utc::now()),
+                metadata: None,
+            }),
+        )
+        .await
+        .expect_err("bridge token should not write another provider");
+        assert_eq!(wrong_provider.status, StatusCode::FORBIDDEN);
+
+        let writer = bridge_writer_from_token(&state, &response.token).await;
+        let sample = create_sample(
+            State(state.clone()),
+            writer,
+            Json(CreateHealthSampleRequest {
+                provider_id: Some("samsung_health".to_string()),
+                source_sample_id: Some(format!("samsung-health-{}", Uuid::new_v4())),
+                kind: "steps".to_string(),
+                value: 1250.0,
+                unit: "count".to_string(),
+                recorded_at: Some(Utc::now()),
+                metadata: Some(BTreeMap::from([(
+                    "test".to_string(),
+                    "bridge-token".to_string(),
+                )])),
+            }),
+        )
+        .await
+        .expect("bridge token should write scoped provider sample")
+        .0;
+        assert_eq!(sample.provider_id, "samsung_health");
+        assert_eq!(sample.kind, "steps");
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
+    async fn bridge_token_is_not_a_general_session_token() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let auth = AuthenticatedUser {
+            user: user.clone().into(),
+        };
+        let response = create_bridge_token(
+            State(state.clone()),
+            auth,
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("samsung_health".to_string()),
+                label: Some("Limited token".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0;
+
+        let mut parts = request_parts_with_token(&response.token);
+        assert_unauthorized(
+            AuthenticatedUser::from_request_parts(&mut parts, &state).await,
+            "bridge token should not authenticate as a normal session",
+        );
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    async fn integration_state() -> Option<AppState> {
+        let database_url = std::env::var("PANTRYPULSE_TEST_DATABASE_URL").ok()?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .expect("test database should be reachable");
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .expect("migrations should run for bridge token tests");
+        Some(AppState::new(test_config(database_url), pool).expect("test state should be valid"))
+    }
+
+    async fn insert_test_user(state: &AppState) -> UserRecord {
+        let id = Uuid::new_v4();
+        let email = format!("bridge-test-{id}@example.com");
+        let display_name = "Bridge Test User".to_string();
+        let email_blind_index = state
+            .crypto
+            .blind_index("users.email.v1", &email)
+            .expect("email blind index should be created");
+        let profile_ciphertext = state
+            .crypto
+            .encrypt_json(
+                "users.profile.v1",
+                &UserPrivateData {
+                    email: email.clone(),
+                    display_name: display_name.clone(),
+                },
+            )
+            .expect("profile should encrypt");
+
+        sqlx::query(
+            r#"
+            INSERT INTO users (id, email_blind_index, profile_ciphertext, password_hash, role, is_active)
+            VALUES ($1, $2, $3, 'test-password-hash', 'member', true)
+            "#,
+        )
+        .bind(id)
+        .bind(email_blind_index)
+        .bind(profile_ciphertext)
+        .execute(&state.pool)
+        .await
+        .expect("test user should insert");
+
+        UserRecord {
+            id,
+            email,
+            display_name,
+            password_hash: "test-password-hash".to_string(),
+            role: "member".to_string(),
+            is_active: true,
+        }
+    }
+
+    async fn delete_test_user(state: &AppState, user_id: Uuid) {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&state.pool)
+            .await
+            .expect("test user should delete");
+    }
+
+    async fn bridge_writer_from_token(state: &AppState, token: &str) -> HealthSampleWriter {
+        let mut parts = request_parts_with_token(token);
+        HealthSampleWriter::from_request_parts(&mut parts, state)
+            .await
+            .expect("bridge token should authenticate as health sample writer")
+    }
+
+    fn assert_unauthorized<T>(result: Result<T, AppError>, message: &str) {
+        match result {
+            Ok(_) => panic!("{message}"),
+            Err(error) => assert_eq!(error.status, StatusCode::UNAUTHORIZED),
+        }
+    }
+
+    fn request_parts_with_token(token: &str) -> Parts {
+        let (parts, _) = Request::builder()
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .body(())
+            .expect("request should build")
+            .into_parts();
+        parts
+    }
+
+    fn test_config(database_url: String) -> Config {
+        Config {
+            app_mode: "local".to_string(),
+            backend_host: "127.0.0.1".to_string(),
+            backend_port: 8080,
+            database_url,
+            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
+            jwt_secret: "test-secret".to_string(),
+            jwt_expiration_seconds: 3600,
+            run_migrations: false,
+            registration_mode: "first_user_then_invite".to_string(),
+            allow_public_registration: false,
+            features: FeatureFlags {
+                federation_enabled: false,
+                health_connect_enabled: true,
+                samsung_health_enabled: true,
+                garmin_enabled: false,
+                ocr_enabled: true,
+                ai_assist_enabled: false,
+                recipe_providers_enabled: true,
+            },
+            ai_provider_mode: "disabled".to_string(),
+            ai_provider_endpoint: None,
+            themealdb_api_key: "1".to_string(),
+        }
     }
 }

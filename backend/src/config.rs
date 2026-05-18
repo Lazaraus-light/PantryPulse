@@ -63,8 +63,8 @@ impl Config {
             jwt_secret,
             jwt_expiration_seconds: read_parse("JWT_EXPIRATION_SECONDS", 604_800)?,
             run_migrations: read_bool("RUN_MIGRATIONS", true),
-            registration_mode: read_string("REGISTRATION_MODE", "first_user_then_invite"),
-            allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", false),
+            registration_mode: read_string("REGISTRATION_MODE", "open"),
+            allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", true),
             features: FeatureFlags {
                 federation_enabled: read_bool("FEDERATION_ENABLED", false),
                 health_connect_enabled: read_bool("HEALTH_CONNECT_ENABLED", true),

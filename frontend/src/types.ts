@@ -11,6 +11,34 @@ export type AuthResponse = {
   user: User;
 };
 
+export type CaptchaChallenge = {
+  question: string;
+  token: string;
+  expires_at: string;
+};
+
+export type Invitation = {
+  id: string;
+  invited_email?: string | null;
+  note?: string | null;
+  expires_at: string;
+  accepted_by?: string | null;
+  accepted_at?: string | null;
+  revoked_at?: string | null;
+  created_at: string;
+  status: string;
+};
+
+export type CreateInvitationResponse = {
+  token: string;
+  invitation: Invitation;
+};
+
+export type AccountImportResponse = {
+  imported: Record<string, number>;
+  skipped: string[];
+};
+
 export type Food = {
   id: string;
   household_id?: string | null;
@@ -411,6 +439,22 @@ export type SyncHealthResponse = {
   inserted: number;
   skipped: number;
   samples: HealthSample[];
+};
+
+export type HealthBridgeToken = {
+  id: string;
+  provider_id: string;
+  label: string;
+  scopes: string[];
+  expires_at: string;
+  last_used_at?: string | null;
+  revoked_at?: string | null;
+  created_at: string;
+};
+
+export type CreateHealthBridgeTokenResponse = {
+  token: string;
+  bridge_token: HealthBridgeToken;
 };
 
 export type FederationStatus = {
