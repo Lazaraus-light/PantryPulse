@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
 import { AdminView } from "./AdminView";
@@ -40,11 +40,23 @@ describe("AdminView status visibility", () => {
     );
 
     expect(screen.getByText("Admin status")).toBeInTheDocument();
-    expect(screen.getByText("OpenAPI")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByText("Provider attention")).toBeInTheDocument();
+    expect(screen.queryByText("Provider status")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
     expect(screen.getByText("Provider status")).toBeInTheDocument();
     expect(screen.getByText("Garmin")).toBeInTheDocument();
     expect(screen.getByText("GARMIN_CLIENT_ID is not configured")).toBeInTheDocument();
-    expect(screen.getByText("Diagnostics")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 providers shown")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Filter"), { target: { value: "needs_setup" } });
+    expect(screen.getByText("1 of 1 providers shown")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Diagnostics" }));
+    expect(screen.getByText("OpenAPI")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Diagnostics" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Security" }));
     expect(screen.getByText("Security notes")).toBeInTheDocument();
   });
 });

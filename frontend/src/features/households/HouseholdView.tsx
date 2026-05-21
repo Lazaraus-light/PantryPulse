@@ -12,6 +12,44 @@ import type {
 } from "../../types";
 import { formatTime, percent, round, splitLines, todayIso } from "../../utils/format";
 
+function emptySharedMealDraft() {
+  return {
+    name: "",
+    meal_type: "dinner",
+    servings: 1,
+    calories_per_serving: 0,
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    fiber_g: 0,
+    notes: ""
+  };
+}
+
+function emptyHouseholdRecipeDraft() {
+  return {
+    name: "",
+    description: "",
+    servings: 4,
+    calories_per_serving: 0,
+    protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    fiber_g: 0
+  };
+}
+
+function emptyChallengeDraft() {
+  return {
+    name: "",
+    description: "",
+    metric: "steps",
+    target_value: 0,
+    start_date: todayIso(),
+    end_date: todayIso()
+  };
+}
+
 export function HouseholdView({
   token,
   households,
@@ -30,39 +68,13 @@ export function HouseholdView({
   const [recipes, setRecipes] = useState<HouseholdRecipe[]>([]);
   const [challenges, setChallenges] = useState<HouseholdChallenge[]>([]);
   const [householdName, setHouseholdName] = useState("");
-  const [mealDraft, setMealDraft] = useState({
-    name: "Family dinner",
-    meal_type: "dinner",
-    servings: 2,
-    calories_per_serving: 550,
-    protein_g: 35,
-    carbs_g: 50,
-    fat_g: 18,
-    fiber_g: 8,
-    notes: ""
-  });
-  const [recipeDraft, setRecipeDraft] = useState({
-    name: "Weeknight bowl",
-    description: "",
-    servings: 4,
-    calories_per_serving: 520,
-    protein_g: 32,
-    carbs_g: 58,
-    fat_g: 16,
-    fiber_g: 9
-  });
-  const [ingredientsText, setIngredientsText] = useState("Rice\nChicken\nVegetables");
-  const [instructionsText, setInstructionsText] = useState("Cook base\nAssemble bowls");
-  const [challengeDraft, setChallengeDraft] = useState({
-    name: "Weekly steps",
-    description: "",
-    metric: "steps",
-    target_value: 50000,
-    start_date: todayIso(),
-    end_date: todayIso()
-  });
+  const [mealDraft, setMealDraft] = useState(emptySharedMealDraft);
+  const [recipeDraft, setRecipeDraft] = useState(emptyHouseholdRecipeDraft);
+  const [ingredientsText, setIngredientsText] = useState("");
+  const [instructionsText, setInstructionsText] = useState("");
+  const [challengeDraft, setChallengeDraft] = useState(emptyChallengeDraft);
   const [checkinChallengeId, setCheckinChallengeId] = useState("");
-  const [checkinValue, setCheckinValue] = useState(8000);
+  const [checkinValue, setCheckinValue] = useState(0);
   const [checkinNote, setCheckinNote] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -143,6 +155,7 @@ export function HouseholdView({
         ...mealDraft,
         served_at: `${date}T18:00:00.000Z`
       });
+      setMealDraft(emptySharedMealDraft());
       await loadHouseholdData();
       await onChanged("Shared meal added.");
     } catch (error) {
@@ -164,6 +177,9 @@ export function HouseholdView({
         ingredients: splitLines(ingredientsText),
         instructions: splitLines(instructionsText)
       });
+      setRecipeDraft(emptyHouseholdRecipeDraft());
+      setIngredientsText("");
+      setInstructionsText("");
       await loadHouseholdData();
       await onChanged("Recipe saved.");
     } catch (error) {
@@ -181,6 +197,7 @@ export function HouseholdView({
     setBusy(true);
     try {
       await api.createHouseholdChallenge(token, selectedHouseholdId, challengeDraft);
+      setChallengeDraft(emptyChallengeDraft());
       await loadHouseholdData();
       await onChanged("Challenge created.");
     } catch (error) {
@@ -289,7 +306,7 @@ export function HouseholdView({
                 Notes
                 <input value={mealDraft.notes} onChange={(event) => setMealDraft({ ...mealDraft, notes: event.target.value })} />
               </label>
-              <button className="primary-button" disabled={busy} type="submit">
+              <button className="primary-button" disabled={busy || !mealDraft.name.trim()} type="submit">
                 <Plus size={18} />
                 Add shared meal
               </button>
@@ -338,7 +355,7 @@ export function HouseholdView({
                 Steps
                 <textarea value={instructionsText} onChange={(event) => setInstructionsText(event.target.value)} rows={4} />
               </label>
-              <button className="primary-button" disabled={busy} type="submit">
+              <button className="primary-button" disabled={busy || !recipeDraft.name.trim() || !ingredientsText.trim()} type="submit">
                 <BookOpen size={18} />
                 Save recipe
               </button>
@@ -387,7 +404,7 @@ export function HouseholdView({
                   <input value={challengeDraft.end_date} onChange={(event) => setChallengeDraft({ ...challengeDraft, end_date: event.target.value })} type="date" />
                 </label>
               </div>
-              <button className="primary-button" disabled={busy} type="submit">
+              <button className="primary-button" disabled={busy || !challengeDraft.name.trim()} type="submit">
                 <Trophy size={18} />
                 Create challenge
               </button>

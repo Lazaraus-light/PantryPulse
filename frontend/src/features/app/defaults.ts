@@ -16,6 +16,8 @@ export const defaultGoal: Goal = {
   fiber_g: 30,
   step_goal: 8000,
   goal_type: "maintenance",
+  activity_level: "moderate",
+  goal_pace_kg_per_week: 0,
   updated_at: ""
 };
 

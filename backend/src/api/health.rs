@@ -20,6 +20,7 @@ use crate::{
         provider_by_id, provider_descriptors, HealthProviderError, HealthSample,
         HealthSampleKind,
     },
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -29,6 +30,7 @@ pub fn router() -> Router<AppState> {
         .route("/ready", get(ready))
         .route("/providers", get(list_providers))
         .route("/daily", get(daily_summary))
+        .route("/trends", get(health_trends))
         .route("/samples", post(create_sample))
         .route("/bridge-tokens", get(list_bridge_tokens).post(create_bridge_token))
         .route("/bridge-tokens/:token_id", delete(revoke_bridge_token))
@@ -65,6 +67,11 @@ pub struct DailyHealthQuery {
     pub date: Option<NaiveDate>,
 }
 
+#[derive(Deserialize, IntoParams)]
+pub struct HealthTrendsQuery {
+    pub days: Option<i64>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct HealthSampleDto {
     pub id: Uuid,
@@ -92,6 +99,34 @@ pub struct DailyHealthResponse {
     pub date: NaiveDate,
     pub totals: HealthDailyTotals,
     pub samples: Vec<HealthSampleDto>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct HealthTrendPoint {
+    pub date: NaiveDate,
+    pub latest_weight_kg: Option<f64>,
+    pub latest_weight_recorded_at: Option<DateTime<Utc>>,
+    pub latest_body_fat_percent: Option<f64>,
+    pub latest_body_fat_recorded_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Default, Serialize, ToSchema)]
+pub struct HealthTrendMetricSummary {
+    pub latest: Option<f64>,
+    pub latest_date: Option<NaiveDate>,
+    pub first: Option<f64>,
+    pub first_date: Option<NaiveDate>,
+    pub change: Option<f64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct HealthTrendsResponse {
+    pub days: i64,
+    pub start_date: NaiveDate,
+    pub end_date: NaiveDate,
+    pub weight: HealthTrendMetricSummary,
+    pub body_fat: HealthTrendMetricSummary,
+    pub points: Vec<HealthTrendPoint>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -408,11 +443,53 @@ pub async fn daily_summary(
 }
 
 #[utoipa::path(
+    get,
+    path = "/api/health/trends",
+    tag = "health",
+    params(HealthTrendsQuery),
+    responses((status = 200, body = HealthTrendsResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn health_trends(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Query(query): Query<HealthTrendsQuery>,
+) -> Result<Json<HealthTrendsResponse>, AppError> {
+    let days = query.days.unwrap_or(30).clamp(7, 90);
+    let end_date = Utc::now().date_naive();
+    let start_date = end_date - Duration::days(days - 1);
+    let rows = sqlx::query_as::<_, EncryptedHealthSampleRecord>(
+        r#"
+        SELECT id, provider_id, sample_ciphertext, created_at
+        FROM health_samples
+        WHERE user_id = $1
+          AND recorded_date >= $2
+          AND recorded_date <= $3
+        ORDER BY created_at DESC
+        "#,
+    )
+    .bind(auth.user.id)
+    .bind(start_date)
+    .bind(end_date)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let samples = rows
+        .into_iter()
+        .map(|row| row.decrypt(&state))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(health_trends_response(
+        samples, days, start_date, end_date,
+    )))
+}
+
+#[utoipa::path(
     post,
     path = "/api/health/samples",
     tag = "health",
     request_body = CreateHealthSampleRequest,
-    responses((status = 200, body = HealthSampleDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = HealthSampleDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn create_sample(
@@ -420,6 +497,19 @@ pub async fn create_sample(
     writer: HealthSampleWriter,
     Json(payload): Json<CreateHealthSampleRequest>,
 ) -> Result<Json<HealthSampleDto>, AppError> {
+    let sample_scope = if writer.bridge_provider_id.is_some() {
+        "health.samples.bridge.user"
+    } else {
+        "health.samples.manual.user"
+    };
+    enforce_rate_limit(
+        &state,
+        sample_scope,
+        &writer.user.id.to_string(),
+        state.config.health_sample_rate_limit_attempts,
+    )
+    .await?;
+
     if payload.value < 0.0 {
         return Err(AppError::bad_request("health sample value cannot be negative"));
     }
@@ -440,7 +530,12 @@ pub async fn create_sample(
     };
     let provider_id = payload
         .provider_id
-        .unwrap_or_else(|| writer.bridge_provider_id.clone().unwrap_or_else(|| "manual".to_string()));
+        .unwrap_or_else(|| {
+            writer
+                .bridge_provider_id
+                .clone()
+                .unwrap_or_else(|| "manual".to_string())
+        });
     if let Some(bridge_provider_id) = writer.bridge_provider_id.as_deref() {
         if provider_id != bridge_provider_id {
             return Err(AppError::forbidden(
@@ -610,7 +705,7 @@ pub async fn revoke_bridge_token(
     path = "/api/health/sync",
     tag = "health",
     request_body = SyncHealthProviderRequest,
-    responses((status = 200, body = SyncHealthProviderResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = SyncHealthProviderResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn sync_provider(
@@ -618,6 +713,14 @@ pub async fn sync_provider(
     auth: AuthenticatedUser,
     Json(payload): Json<SyncHealthProviderRequest>,
 ) -> Result<Json<SyncHealthProviderResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "health.sync.user",
+        &auth.user.id.to_string(),
+        state.config.health_sync_rate_limit_attempts,
+    )
+    .await?;
+
     let provider = provider_by_id(&state.config, &payload.provider_id)
         .ok_or_else(|| AppError::not_found("health provider was not found"))?;
     let descriptor = provider.descriptor();
@@ -817,6 +920,103 @@ fn daily_totals(samples: &[HealthSampleDto]) -> HealthDailyTotals {
     totals
 }
 
+#[derive(Default)]
+struct HealthTrendDay {
+    latest_weight_kg: Option<f64>,
+    latest_weight_recorded_at: Option<DateTime<Utc>>,
+    latest_body_fat_percent: Option<f64>,
+    latest_body_fat_recorded_at: Option<DateTime<Utc>>,
+}
+
+fn health_trends_response(
+    samples: Vec<HealthSampleDto>,
+    days: i64,
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+) -> HealthTrendsResponse {
+    let mut by_date: BTreeMap<NaiveDate, HealthTrendDay> = BTreeMap::new();
+
+    for sample in samples {
+        let day = by_date.entry(sample.recorded_at.date_naive()).or_default();
+        match sample.kind.as_str() {
+            "weight" => {
+                if day
+                    .latest_weight_recorded_at
+                    .map(|recorded_at| sample.recorded_at > recorded_at)
+                    .unwrap_or(true)
+                {
+                    day.latest_weight_recorded_at = Some(sample.recorded_at);
+                    day.latest_weight_kg = Some(weight_value_kg(sample.value, &sample.unit));
+                }
+            }
+            "body_fat_percent" => {
+                if day
+                    .latest_body_fat_recorded_at
+                    .map(|recorded_at| sample.recorded_at > recorded_at)
+                    .unwrap_or(true)
+                {
+                    day.latest_body_fat_recorded_at = Some(sample.recorded_at);
+                    day.latest_body_fat_percent = Some(sample.value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let points: Vec<_> = (0..days)
+        .map(|offset| {
+            let date = start_date + Duration::days(offset);
+            let day = by_date.remove(&date).unwrap_or_default();
+            HealthTrendPoint {
+                date,
+                latest_weight_kg: day.latest_weight_kg,
+                latest_weight_recorded_at: day.latest_weight_recorded_at,
+                latest_body_fat_percent: day.latest_body_fat_percent,
+                latest_body_fat_recorded_at: day.latest_body_fat_recorded_at,
+            }
+        })
+        .collect();
+
+    HealthTrendsResponse {
+        days,
+        start_date,
+        end_date,
+        weight: trend_summary(&points, |point| point.latest_weight_kg),
+        body_fat: trend_summary(&points, |point| point.latest_body_fat_percent),
+        points,
+    }
+}
+
+fn trend_summary<F>(points: &[HealthTrendPoint], value_for: F) -> HealthTrendMetricSummary
+where
+    F: Fn(&HealthTrendPoint) -> Option<f64>,
+{
+    let first = points
+        .iter()
+        .find_map(|point| value_for(point).map(|value| (point.date, value)));
+    let latest = points
+        .iter()
+        .rev()
+        .find_map(|point| value_for(point).map(|value| (point.date, value)));
+
+    HealthTrendMetricSummary {
+        latest: latest.map(|(_, value)| value),
+        latest_date: latest.map(|(date, _)| date),
+        first: first.map(|(_, value)| value),
+        first_date: first.map(|(date, _)| date),
+        change: first
+            .zip(latest)
+            .map(|((_, first), (_, latest))| latest - first),
+    }
+}
+
+fn weight_value_kg(value: f64, unit: &str) -> f64 {
+    match unit.trim().to_lowercase().as_str() {
+        "lb" | "lbs" => (value * 0.453_592 * 10.0).round() / 10.0,
+        _ => value,
+    }
+}
+
 fn provider_error(error: HealthProviderError) -> AppError {
     match error {
         HealthProviderError::Disabled => AppError::forbidden("health provider is disabled"),
@@ -869,6 +1069,45 @@ mod tests {
         auth::{UserPrivateData, UserRecord},
         config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY},
     };
+
+    #[test]
+    fn health_trends_summarize_latest_daily_body_metrics() {
+        let start_date = NaiveDate::from_ymd_opt(2026, 5, 18).expect("valid date");
+        let end_date = start_date + Duration::days(2);
+        let response = health_trends_response(
+            vec![
+                trend_sample("weight", 180.0, "lbs", start_date, 8),
+                trend_sample("weight", 82.0, "kg", start_date + Duration::days(1), 8),
+                trend_sample("body_fat_percent", 20.0, "%", start_date, 9),
+                trend_sample("body_fat_percent", 19.5, "%", end_date, 9),
+            ],
+            3,
+            start_date,
+            end_date,
+        );
+
+        assert_eq!(response.points.len(), 3);
+        assert_eq!(response.points[0].latest_weight_kg, Some(81.6));
+        assert_eq!(response.weight.latest, Some(82.0));
+        assert_eq!(response.body_fat.latest, Some(19.5));
+        assert!((response.weight.change.unwrap_or_default() - 0.4).abs() < 0.01);
+        assert!((response.body_fat.change.unwrap_or_default() + 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn apple_health_descriptor_supports_bridge_tokens() {
+        let config = test_config("postgres://pantrypulse:test@localhost/pantrypulse".to_string());
+        let descriptor = provider_descriptors(&config)
+            .into_iter()
+            .find(|provider| provider.id == "apple_health")
+            .expect("apple health descriptor should exist");
+
+        assert!(descriptor.enabled);
+        assert_eq!(descriptor.display_name, "Apple Health");
+        assert_eq!(descriptor.connection_mode, "ios_bridge");
+        assert!(!descriptor.supports_sync);
+        assert!(provider_by_id(&config, "apple_health").is_some());
+    }
 
     #[tokio::test]
     async fn bridge_token_create_list_revoke_and_expire() {
@@ -1071,6 +1310,11 @@ mod tests {
                 &UserPrivateData {
                     email: email.clone(),
                     display_name: display_name.clone(),
+                    weight_kg: None,
+                    height_cm: None,
+                    body_fat_percent: None,
+                    birth_year: None,
+                    sex_for_bmr: None,
                 },
             )
             .expect("profile should encrypt");
@@ -1092,6 +1336,11 @@ mod tests {
             id,
             email,
             display_name,
+            weight_kg: None,
+            height_cm: None,
+            body_fat_percent: None,
+            birth_year: None,
+            sex_for_bmr: None,
             password_hash: "test-password-hash".to_string(),
             role: "member".to_string(),
             is_active: true,
@@ -1104,6 +1353,29 @@ mod tests {
             .execute(&state.pool)
             .await
             .expect("test user should delete");
+    }
+
+    fn trend_sample(
+        kind: &str,
+        value: f64,
+        unit: &str,
+        date: NaiveDate,
+        hour: u32,
+    ) -> HealthSampleDto {
+        let recorded_at = date
+            .and_hms_opt(hour, 0, 0)
+            .expect("valid sample time")
+            .and_utc();
+        HealthSampleDto {
+            id: Uuid::new_v4(),
+            provider_id: "manual".to_string(),
+            kind: kind.to_string(),
+            value,
+            unit: unit.to_string(),
+            recorded_at,
+            metadata: BTreeMap::new(),
+            created_at: recorded_at,
+        }
     }
 
     async fn bridge_writer_from_token(state: &AppState, token: &str) -> HealthSampleWriter {
@@ -1148,6 +1420,10 @@ mod tests {
             barcode_lookup_rate_limit_attempts: 120,
             ocr_draft_rate_limit_attempts: 30,
             ai_draft_rate_limit_attempts: 20,
+            external_recipe_rate_limit_attempts: 60,
+            health_sample_rate_limit_attempts: 120,
+            health_sync_rate_limit_attempts: 20,
+            account_export_rate_limit_attempts: 10,
             account_import_rate_limit_attempts: 5,
             run_migrations: false,
             registration_mode: "first_user_then_invite".to_string(),
@@ -1156,6 +1432,7 @@ mod tests {
                 federation_enabled: false,
                 health_connect_enabled: true,
                 samsung_health_enabled: true,
+                apple_health_enabled: true,
                 garmin_enabled: false,
                 ocr_enabled: true,
                 ai_assist_enabled: false,

@@ -1,15 +1,13 @@
-import { Camera, Clock, Edit3, Heart, Keyboard, ScanBarcode, Search } from "lucide-react";
+import { Camera, Edit3, Keyboard, ScanBarcode, Search } from "lucide-react";
 
-export type AddMode = "search" | "recent" | "favorites" | "barcode" | "nutrition" | "quick" | "manual";
+export type AddMode = "food" | "barcode" | "nutrition" | "quick" | "manual";
 
 export const addModes: Array<{
   id: AddMode;
   label: string;
   icon: JSX.Element;
 }> = [
-  { id: "search", label: "Search", icon: <Search size={18} /> },
-  { id: "recent", label: "Recent", icon: <Clock size={18} /> },
-  { id: "favorites", label: "Favorites", icon: <Heart size={18} /> },
+  { id: "food", label: "Food", icon: <Search size={18} /> },
   { id: "barcode", label: "Barcode", icon: <ScanBarcode size={18} /> },
   { id: "nutrition", label: "Nutrition", icon: <Camera size={18} /> },
   { id: "quick", label: "Quick macros", icon: <Keyboard size={18} /> },

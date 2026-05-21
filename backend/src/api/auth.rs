@@ -11,7 +11,7 @@ use base64::{
     engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD},
     Engine as _,
 };
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Datelike, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Row};
 use utoipa::ToSchema;
@@ -39,7 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/invitations/:invitation_id", delete(revoke_invitation))
         .route("/register", post(register))
         .route("/login", post(login))
-        .route("/me", get(me))
+        .route("/me", get(me).patch(update_profile))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -55,6 +55,16 @@ pub struct RegisterRequest {
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct UpdateProfileRequest {
+    pub display_name: String,
+    pub weight_kg: Option<f64>,
+    pub height_cm: Option<f64>,
+    pub body_fat_percent: Option<f64>,
+    pub birth_year: Option<i32>,
+    pub sex_for_bmr: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -377,6 +387,11 @@ pub async fn register(
         &UserPrivateData {
             email: email.clone(),
             display_name,
+            weight_kg: None,
+            height_cm: None,
+            body_fat_percent: None,
+            birth_year: None,
+            sex_for_bmr: None,
         },
     )?;
     let mut tx = state.pool.begin().await?;
@@ -690,6 +705,102 @@ pub async fn me(auth: AuthenticatedUser) -> Json<UserDto> {
     Json(auth.user)
 }
 
+#[utoipa::path(
+    patch,
+    path = "/api/auth/me",
+    tag = "auth",
+    request_body = UpdateProfileRequest,
+    responses((status = 200, body = UserDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn update_profile(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<UpdateProfileRequest>,
+) -> Result<Json<UserDto>, AppError> {
+    let current = crate::auth::find_user_by_id(&state, auth.user.id).await?;
+    let display_name = payload.display_name.trim().to_string();
+    if display_name.is_empty() {
+        return Err(AppError::bad_request("display name is required"));
+    }
+
+    let weight_kg = validate_profile_measure(payload.weight_kg, "weight", 1.0, 500.0)?;
+    let height_cm = validate_profile_measure(payload.height_cm, "height", 30.0, 260.0)?;
+    let body_fat_percent =
+        validate_profile_measure(payload.body_fat_percent, "body fat percentage", 0.0, 80.0)?;
+    let birth_year = validate_birth_year(payload.birth_year)?;
+    let sex_for_bmr = validate_sex_for_bmr(payload.sex_for_bmr.as_deref())?;
+    let profile_ciphertext = state.crypto.encrypt_json(
+        "users.profile.v1",
+        &UserPrivateData {
+            email: current.email,
+            display_name,
+            weight_kg,
+            height_cm,
+            body_fat_percent,
+            birth_year,
+            sex_for_bmr,
+        },
+    )?;
+
+    let updated = sqlx::query_as::<_, EncryptedUserRecord>(
+        r#"
+        UPDATE users
+        SET profile_ciphertext = $1
+        WHERE id = $2
+        RETURNING id, profile_ciphertext, password_hash, role, is_active
+        "#,
+    )
+    .bind(profile_ciphertext)
+    .bind(auth.user.id)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(Json(updated.decrypt(&state.crypto)?.into()))
+}
+
+fn validate_profile_measure(
+    value: Option<f64>,
+    label: &str,
+    min: f64,
+    max: f64,
+) -> Result<Option<f64>, AppError> {
+    match value {
+        Some(value) if !value.is_finite() || value < min || value > max => Err(
+            AppError::bad_request(format!("{label} is outside the supported range")),
+        ),
+        Some(value) => Ok(Some(value)),
+        None => Ok(None),
+    }
+}
+
+fn validate_birth_year(value: Option<i32>) -> Result<Option<i32>, AppError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let current_year = Utc::now().year();
+    let min_year = current_year - 120;
+    let max_year = current_year - 13;
+    if value < min_year || value > max_year {
+        return Err(AppError::bad_request(
+            "birth year must represent an age between 13 and 120",
+        ));
+    }
+    Ok(Some(value))
+}
+
+fn validate_sex_for_bmr(value: Option<&str>) -> Result<Option<String>, AppError> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let normalized = value.to_lowercase();
+    if matches!(normalized.as_str(), "male" | "female") {
+        Ok(Some(normalized))
+    } else {
+        Err(AppError::bad_request("sex for BMR formula is not supported"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -736,6 +847,26 @@ mod tests {
 
         assert_eq!(error.status, StatusCode::BAD_REQUEST);
         assert_eq!(error.message, "altcha verification is required");
+    }
+
+    #[test]
+    fn validates_profile_measure_ranges() {
+        assert!(validate_profile_measure(Some(82.4), "weight", 1.0, 500.0).is_ok());
+        assert!(validate_profile_measure(None, "weight", 1.0, 500.0).is_ok());
+        assert!(validate_birth_year(Some(Utc::now().year() - 35)).is_ok());
+        assert_eq!(
+            validate_sex_for_bmr(Some("Female")).expect("supported BMR sex"),
+            Some("female".to_string())
+        );
+
+        let error = validate_profile_measure(Some(600.0), "weight", 1.0, 500.0)
+            .expect_err("out of range weight should fail");
+        assert_eq!(error.status, StatusCode::BAD_REQUEST);
+        assert_eq!(error.message, "weight is outside the supported range");
+
+        let error = validate_sex_for_bmr(Some("other"))
+            .expect_err("unsupported BMR sex should fail");
+        assert_eq!(error.status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -831,6 +962,10 @@ mod tests {
             barcode_lookup_rate_limit_attempts: 120,
             ocr_draft_rate_limit_attempts: 30,
             ai_draft_rate_limit_attempts: 20,
+            external_recipe_rate_limit_attempts: 60,
+            health_sample_rate_limit_attempts: 120,
+            health_sync_rate_limit_attempts: 20,
+            account_export_rate_limit_attempts: 10,
             account_import_rate_limit_attempts: 5,
             run_migrations: false,
             registration_mode: "open".to_string(),
@@ -839,6 +974,7 @@ mod tests {
                 federation_enabled: false,
                 health_connect_enabled: true,
                 samsung_health_enabled: true,
+                apple_health_enabled: true,
                 garmin_enabled: false,
                 ocr_enabled: true,
                 ai_assist_enabled: false,

@@ -23,6 +23,7 @@ describe("SettingsPage role visibility", () => {
         onError={vi.fn()}
         onGoalSaved={vi.fn()}
         onRefresh={vi.fn()}
+        onUserSaved={vi.fn()}
         onSignOut={vi.fn()}
       />
     );
@@ -54,11 +55,46 @@ describe("SettingsPage role visibility", () => {
         onError={vi.fn()}
         onGoalSaved={vi.fn()}
         onRefresh={vi.fn()}
+        onUserSaved={vi.fn()}
         onSignOut={vi.fn()}
       />
     );
 
     expect(screen.getByRole("button", { name: /admin/i })).toBeInTheDocument();
+  });
+
+  it("shows BMI and BMR estimates from profile metrics", () => {
+    render(
+      <SettingsPage
+        adminSettings={null}
+        adminProviderStatus={[]}
+        aiStatus={null}
+        externalRecipeProviders={[]}
+        federation={null}
+        foods={[]}
+        goal={goal()}
+        healthProviders={[]}
+        households={[]}
+        serverStatus="online"
+        token="token-1"
+        user={user({
+          body_fat_percent: 20,
+          birth_year: new Date().getFullYear() - 36,
+          height_cm: 180,
+          sex_for_bmr: "male",
+          weight_kg: 80
+        })}
+        onChanged={vi.fn()}
+        onError={vi.fn()}
+        onGoalSaved={vi.fn()}
+        onRefresh={vi.fn()}
+        onUserSaved={vi.fn()}
+        onSignOut={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("24.7 (healthy range)")).toBeInTheDocument();
+    expect(screen.getByText(/1750 kcal\/day/)).toBeInTheDocument();
   });
 });
 

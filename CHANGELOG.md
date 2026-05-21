@@ -1,9 +1,25 @@
 # Changelog
 
+Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architecture](ARCHITECTURE.md), [API](API.md).
+
 ## 0.1.0 - Phase 1 Foundation
 
 - Added simplified Today/Health/+/Diary/Settings navigation with a unified quick-add flow.
 - Added a Diary screen for date navigation, daily macro totals, grouped meal history, and meal deletion.
+- Added meal copy/edit actions, date-aware logging from the Add flow, smarter meal defaults, and quick portion/gram shortcuts.
+- Added Diary workout history, activity totals, and daily health sample history alongside meal history.
+- Expanded manual Health logging for walks and workouts with activity type, timestamp, duration, optional steps/calories/distance/notes, and activity labels in Diary.
+- Grouped Health and Diary activity display so a single walk/workout with minutes, steps, and calories shows as one entry instead of duplicates.
+- Added editable encrypted profile metrics for weight, height, body fat percentage, birth year, and sex-for-BMR calculation.
+- Added BMI calculation and BMR-based goal suggestions with persisted activity level, weekly pace, estimated maintenance calories, and one-click calorie/macro target application.
+- Added opt-in Health-to-Profile metric updates for logged or synced weight and body fat samples.
+- Added backend-backed 7/30/90 day weight and body-fat trends in Health and Diary.
+- Added a Diary weight path graph that shows whether logged weight is moving toward the selected weekly goal pace.
+- Updated current body metric display to use health-provider samples first and profile weight/body-fat values as fallback.
+- Expanded the admin panel with Overview, Integrations, Diagnostics, and Security sections plus provider setup summaries and searchable/filterable provider diagnostics.
+- Clarified recipe cards with explicit `kcal per serving` copy and live calorie estimates for selected log servings.
+- Streamlined the Recipes view with a primary recipe book, collapsed create/import tools, per-serving calorie estimates, and selected-serving shopping-list actions.
+- Added daily-use frontend QoL improvements: unified Add food mode, grouped Settings areas, delete/revoke confirmations, compact Pantry edit rows, Shopping checked-item actions, Recipe search/readiness filters, Health logging presets, and blank Household forms.
 - Moved technical status indicators and diagnostics into admin-only Settings > Admin.
 - Added encrypted private and household shopping lists with backend APIs and Settings UI for list/item management.
 - Added encrypted private and household pantry inventory with Settings UI and shopping item move-to-pantry support.
@@ -16,11 +32,14 @@
 - Replaced the built-in arithmetic registration challenge with self-hosted ALTCHA proof-of-work verification.
 - Added database-backed single-use ALTCHA challenge claims plus blind-index rate limiting for registration, login, and ALTCHA challenge issuance.
 - Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
+- Extended blind-index throttling to account export, health sample uploads, health provider sync, and external recipe provider calls.
 - Opened post-first-user registration so later signups become normal member accounts instead of being blocked by invite-only wording.
 - Added authenticated invitation creation, listing, revocation, and optional invite-code acceptance during registration.
 - Added pantry and shopping-list barcode camera scanning using the existing local/Open Food Facts lookup flow.
 - Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
+- Added Apple Health as an iOS bridge provider with a native SwiftUI HealthKit bridge app and scoped bridge-token pairing.
 - Added scoped, revocable health bridge tokens and Settings > Devices management with QR/payload pairing for native health bridges.
+- Added a README table of contents and documentation index with cross-links across API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
 - Added backend coverage for bridge token creation, expiry, revocation, provider scoping, sample writes, and non-session enforcement.
 - Cleaned up registration wording, hid role labels and the Status settings tab from normal users, and added admin-only provider status.
 - Added Playwright E2E coverage for admin/non-admin Settings visibility, admin diagnostics, and Health provider copy.

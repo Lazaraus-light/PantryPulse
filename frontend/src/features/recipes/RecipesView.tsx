@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
 import type { ExternalRecipeDetail, ExternalRecipeProvider, ExternalRecipeSummary, Food, Household, Recipe, RecipeSuggestion, ShoppingList } from "../../types";
+import { confirmAction } from "../../utils/confirm";
 
 type IngredientDraft = {
   food_id: string;
@@ -72,6 +73,8 @@ export function RecipesView({
   const [importDraft, setImportDraft] = useState<RecipeDraft | null>(null);
   const [externalQuery, setExternalQuery] = useState("");
   const [externalProvider, setExternalProvider] = useState("themealdb");
+  const [recipeQuery, setRecipeQuery] = useState("");
+  const [recipeFilter, setRecipeFilter] = useState("all");
   const [draft, setDraft] = useState<RecipeDraft>(emptyRecipeDraft);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<RecipeDraft | null>(null);
@@ -81,6 +84,27 @@ export function RecipesView({
   const pantryReady = useMemo(
     () => recipes.filter((recipe) => recipe.pantry_match.all_ingredients_available),
     [recipes]
+  );
+  const filteredRecipes = useMemo(
+    () => recipes.filter((recipe) => {
+      const term = recipeQuery.trim().toLowerCase();
+      const matchesSearch = !term || [
+        recipe.name,
+        recipe.description ?? "",
+        ...recipe.ingredients.map((ingredient) => ingredient.name)
+      ].some((value) => value.toLowerCase().includes(term));
+      if (!matchesSearch) {
+        return false;
+      }
+      if (recipeFilter === "ready") {
+        return recipe.pantry_match.all_ingredients_available;
+      }
+      if (recipeFilter === "missing") {
+        return !recipe.pantry_match.all_ingredients_available;
+      }
+      return true;
+    }),
+    [recipeFilter, recipeQuery, recipes]
   );
 
   useEffect(() => {
@@ -144,6 +168,9 @@ export function RecipesView({
   }
 
   async function deleteRecipe(recipeId: string) {
+    if (!confirmAction("Delete this recipe?")) {
+      return;
+    }
     try {
       await api.deleteRecipe(token, recipeId);
       await loadRecipes();
@@ -248,6 +275,52 @@ export function RecipesView({
 
       <section className="panel">
         <div className="section-heading">
+          <h2>Recipe book</h2>
+          <span>{filteredRecipes.length} shown</span>
+        </div>
+        <div className="recipe-filter-row">
+          <label>
+            Search recipes
+            <input value={recipeQuery} onChange={(event) => setRecipeQuery(event.target.value)} placeholder="Name or ingredient" />
+          </label>
+          <label>
+            Show
+            <select value={recipeFilter} onChange={(event) => setRecipeFilter(event.target.value)}>
+              <option value="all">All recipes</option>
+              <option value="ready">Pantry ready</option>
+              <option value="missing">Missing items</option>
+            </select>
+          </label>
+        </div>
+        <div className="recipe-grid">
+          {recipes.length === 0 ? (
+            <p className="empty-state">No recipes yet.</p>
+          ) : filteredRecipes.length === 0 ? (
+            <p className="empty-state">No recipes match this filter.</p>
+          ) : (
+            filteredRecipes.map((recipe) => (
+              <RecipeCard
+                key={recipe.id}
+                editingDraft={editingRecipeId === recipe.id ? editingDraft : null}
+                foods={foods}
+                households={households}
+                recipe={recipe}
+                shoppingLists={shoppingLists}
+                onAddMissing={addMissing}
+                onDelete={() => void deleteRecipe(recipe.id)}
+                onEdit={() => startEditingRecipe(recipe)}
+                onEditCancel={cancelEditingRecipe}
+                onEditChange={setEditingDraft}
+                onEditSave={() => void updateRecipe()}
+                onLog={logRecipe}
+              />
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="section-heading">
           <h2>Suggestions</h2>
           <StatusPill label={`${suggestions.length} matches`} tone={suggestions.length ? "accent" : "neutral"} icon={<Sparkles size={14} />} />
         </div>
@@ -268,130 +341,104 @@ export function RecipesView({
         </div>
       </section>
 
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Import recipe</h2>
-          <Search size={20} />
-        </div>
-        <div className="form-grid">
-          <div className="recipe-actions">
-            <label>
-              Provider
-              <select value={externalProvider} onChange={(event) => setExternalProvider(event.target.value)}>
-                {externalProviders.length === 0 ? <option value="themealdb">TheMealDB</option> : null}
-                {externalProviders.map((provider) => (
-                  <option value={provider.id} key={provider.id} disabled={!provider.enabled}>
-                    {provider.name} ({provider.status})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Search
-              <input value={externalQuery} onChange={(event) => setExternalQuery(event.target.value)} />
-            </label>
-            <button className="secondary-button compact-button" onClick={() => void searchExternalRecipes()} type="button">
-              <Search size={15} />
-              Search
+      <section className="panel recipe-tool-panel">
+        <details>
+          <summary>
+            <span>Create recipe</span>
+            <Plus size={18} />
+          </summary>
+          <div className="form-grid">
+            <RecipeDraftFields
+              draft={draft}
+              foods={foods}
+              households={households}
+              onChange={setDraft}
+            />
+            <button className="primary-button" onClick={() => void createRecipe()} type="button">
+              <Plus size={18} />
+              Create recipe
             </button>
           </div>
+        </details>
+      </section>
 
-          {externalLoading ? <p className="empty-state">Loading external recipes.</p> : null}
-          {externalResults.length ? (
-            <div className="external-recipe-results">
-              {externalResults.map((result) => (
-                <button
-                  className="external-recipe-result"
-                  key={`${result.provider}-${result.external_id}`}
-                  onClick={() => void reviewExternalRecipe(result)}
-                  type="button"
-                >
-                  {result.thumbnail_url ? <img src={result.thumbnail_url} alt="" /> : null}
-                  <span>
-                    <strong>{result.name}</strong>
-                    <small>{[result.category, result.area].filter(Boolean).join(" / ") || result.provider}</small>
-                  </span>
-                </button>
-              ))}
+      <section className="panel recipe-tool-panel">
+        <details>
+          <summary>
+            <span>Import recipe</span>
+            <Search size={18} />
+          </summary>
+          <div className="form-grid">
+            <div className="recipe-actions">
+              <label>
+                Provider
+                <select value={externalProvider} onChange={(event) => setExternalProvider(event.target.value)}>
+                  {externalProviders.length === 0 ? <option value="themealdb">TheMealDB</option> : null}
+                  {externalProviders.map((provider) => (
+                    <option value={provider.id} key={provider.id} disabled={!provider.enabled}>
+                      {provider.name} ({provider.status})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Search
+                <input value={externalQuery} onChange={(event) => setExternalQuery(event.target.value)} />
+              </label>
+              <button className="secondary-button compact-button" onClick={() => void searchExternalRecipes()} type="button">
+                <Search size={15} />
+                Search
+              </button>
             </div>
-          ) : null}
 
-          {externalDetail ? (
-            <article className="external-recipe-detail">
-              <div className="recipe-card-heading">
-                <div>
-                  <h3>{externalDetail.name}</h3>
-                  <span>{[externalDetail.category, externalDetail.area].filter(Boolean).join(" / ") || externalDetail.provider}</span>
+            {externalLoading ? <p className="empty-state">Loading external recipes.</p> : null}
+            {externalResults.length ? (
+              <div className="external-recipe-results">
+                {externalResults.map((result) => (
+                  <button
+                    className="external-recipe-result"
+                    key={`${result.provider}-${result.external_id}`}
+                    onClick={() => void reviewExternalRecipe(result)}
+                    type="button"
+                  >
+                    {result.thumbnail_url ? <img src={result.thumbnail_url} alt="" /> : null}
+                    <span>
+                      <strong>{result.name}</strong>
+                      <small>{[result.category, result.area].filter(Boolean).join(" / ") || result.provider}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {externalDetail ? (
+              <article className="external-recipe-detail">
+                <div className="recipe-card-heading">
+                  <div>
+                    <h3>{externalDetail.name}</h3>
+                    <span>{[externalDetail.category, externalDetail.area].filter(Boolean).join(" / ") || externalDetail.provider}</span>
+                  </div>
+                  <StatusPill label={`${externalDetail.ingredients.length} ingredients`} tone="neutral" />
                 </div>
-                <StatusPill label={`${externalDetail.ingredients.length} ingredients`} tone="neutral" />
-              </div>
-              {importDraft ? (
-                <RecipeDraftFields
-                  draft={importDraft}
-                  foods={foods}
-                  households={households}
-                  onChange={setImportDraft}
-                  showIdentity={false}
-                />
-              ) : null}
-              <div className="recipe-actions single-action">
-                <button className="primary-button compact-button" onClick={() => void importExternalRecipe()} type="button">
-                  <Download size={15} />
-                  Import reviewed recipe
-                </button>
-              </div>
-            </article>
-          ) : null}
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Create recipe</h2>
-          <Plus size={20} />
-        </div>
-        <div className="form-grid">
-          <RecipeDraftFields
-            draft={draft}
-            foods={foods}
-            households={households}
-            onChange={setDraft}
-          />
-          <button className="primary-button" onClick={() => void createRecipe()} type="button">
-            <Plus size={18} />
-            Create recipe
-          </button>
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Recipe book</h2>
-          <span>{pantryReady.length} ready</span>
-        </div>
-        <div className="recipe-grid">
-          {recipes.length === 0 ? (
-            <p className="empty-state">No recipes yet.</p>
-          ) : (
-            recipes.map((recipe) => (
-              <RecipeCard
-                key={recipe.id}
-                editingDraft={editingRecipeId === recipe.id ? editingDraft : null}
-                foods={foods}
-                households={households}
-                recipe={recipe}
-                shoppingLists={shoppingLists}
-                onAddMissing={addMissing}
-                onDelete={() => void deleteRecipe(recipe.id)}
-                onEdit={() => startEditingRecipe(recipe)}
-                onEditCancel={cancelEditingRecipe}
-                onEditChange={setEditingDraft}
-                onEditSave={() => void updateRecipe()}
-                onLog={logRecipe}
-              />
-            ))
-          )}
-        </div>
+                {importDraft ? (
+                  <RecipeDraftFields
+                    draft={importDraft}
+                    foods={foods}
+                    households={households}
+                    onChange={setImportDraft}
+                    showIdentity={false}
+                  />
+                ) : null}
+                <div className="recipe-actions single-action">
+                  <button className="primary-button compact-button" onClick={() => void importExternalRecipe()} type="button">
+                    <Download size={15} />
+                    Import reviewed recipe
+                  </button>
+                </div>
+              </article>
+            ) : null}
+          </div>
+        </details>
       </section>
     </section>
   );
@@ -576,7 +623,9 @@ function RecipeSuggestionCard({
       <div className="recipe-card-heading">
         <div>
           <h3>{recipe.name}</h3>
-          <span>{formatServings(servingMultiplier)} / {Math.round(recipe.calories_per_serving * servingMultiplier)} cal</span>
+          <span>
+            {formatServings(servingMultiplier)} suggested · {formatKcal(recipe.calories_per_serving * servingMultiplier)} selected
+          </span>
         </div>
         <StatusPill
           label={ready ? "ready now" : `${suggestion.missing_ingredients.length} to buy`}
@@ -584,6 +633,8 @@ function RecipeSuggestionCard({
           icon={ready ? <CheckCircle2 size={14} /> : undefined}
         />
       </div>
+
+      <RecipeNutritionStrip recipe={recipe} servingMultiplier={servingMultiplier} />
 
       <div className="suggestion-metrics">
         <span>Overall <strong>{formatScore(suggestion.total_score)}%</strong></span>
@@ -641,7 +692,7 @@ function RecipeSuggestionCard({
           type="button"
         >
           <ShoppingCart size={15} />
-          Add missing
+          Add to shopping
         </button>
       </div>
     </article>
@@ -717,7 +768,7 @@ function RecipeCard({
       <div className="recipe-card-heading">
         <div>
           <h3>{recipe.name}</h3>
-          <span>{recipe.servings} servings / {Math.round(recipe.calories_per_serving)} cal</span>
+          <span>{formatServings(recipe.servings)} recipe yield</span>
         </div>
         <StatusPill
           label={ready ? "pantry ready" : `${recipe.pantry_match.missing_count} missing`}
@@ -726,6 +777,8 @@ function RecipeCard({
         />
       </div>
       {recipe.description ? <p>{recipe.description}</p> : null}
+
+      <RecipeNutritionStrip recipe={recipe} servingMultiplier={Math.max(servings, 0.1)} />
 
       <div className="recipe-ingredients">
         {recipe.ingredients.map((ingredient) => (
@@ -750,6 +803,7 @@ function RecipeCard({
           Servings
           <input type="number" min={0.1} step={0.1} value={servings} onChange={(event) => setServings(Number(event.target.value))} />
         </label>
+        <span className="recipe-serving-estimate">{formatKcal(recipe.calories_per_serving * Math.max(servings, 0.1))} selected</span>
         <button className="secondary-button compact-button" onClick={() => void onLog(recipe, mealType, servings)} type="button">
           <Utensils size={15} />
           Log
@@ -766,9 +820,9 @@ function RecipeCard({
             ))}
           </select>
         </label>
-        <button className="secondary-button compact-button" onClick={() => void onAddMissing(recipe, shoppingListId, recipe.servings)} type="button">
+        <button className="secondary-button compact-button" onClick={() => void onAddMissing(recipe, shoppingListId, Math.max(servings, 0.1))} type="button">
           <ShoppingCart size={15} />
-          Add missing
+          Add to shopping
         </button>
         <button className="icon-button" onClick={onEdit} type="button" aria-label={`Edit ${recipe.name}`}>
           <Pencil size={17} />
@@ -781,9 +835,27 @@ function RecipeCard({
   );
 }
 
+function RecipeNutritionStrip({ recipe, servingMultiplier }: { recipe: Recipe; servingMultiplier: number }) {
+  return (
+    <div className="recipe-nutrition-strip">
+      <span>{formatPerServingKcal(recipe.calories_per_serving)}</span>
+      <span>{formatKcal(recipe.calories_per_serving * servingMultiplier)} selected</span>
+      <span>{Math.round(recipe.protein_g * 10) / 10}g protein / serving</span>
+    </div>
+  );
+}
+
 function formatServings(value: number): string {
   const rounded = Math.round(value * 100) / 100;
   return `${rounded} ${rounded === 1 ? "serving" : "servings"}`;
+}
+
+function formatKcal(value: number): string {
+  return `${Math.round(value)} kcal`;
+}
+
+function formatPerServingKcal(value: number): string {
+  return value > 0 ? `about ${formatKcal(value)} / serving` : "calorie estimate missing";
 }
 
 function formatScore(value: number): number {

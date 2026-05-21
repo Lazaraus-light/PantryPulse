@@ -1,5 +1,7 @@
 # Deployment
 
+Related documentation: [README](README.md), [Docker](DOCKER.md), [Security](SECURITY.md), [Architecture](ARCHITECTURE.md), [API](API.md).
+
 PantryPulse is designed to run as a self-hosted Docker Compose stack. The initial deployment target is a single host with PostgreSQL, backend API, and frontend reverse proxy.
 
 ## Production Checklist

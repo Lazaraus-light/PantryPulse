@@ -9,6 +9,8 @@ import { DraftFoodFields } from "../ocr/OcrReviewForm";
 import {
   defaultMealAmountState,
   isMealAmountValid,
+  loggedAtForMealAmount,
+  mealAmountActionLabel,
   MealAmountControls,
   type MealAmountBasis,
   type MealAmountState,
@@ -16,14 +18,16 @@ import {
 } from "./MealAmountControls";
 
 export function BarcodeScanner({
+  defaultLogDate,
   token,
   onLogged,
   onError,
   onManualEntry,
   onNutritionScan
 }: {
+  defaultLogDate: string;
   token: string;
-  onLogged: () => Promise<void>;
+  onLogged: (loggedDate?: string) => Promise<void>;
   onError: (error: unknown) => void;
   onManualEntry: (barcode: string) => void;
   onNutritionScan: () => void;
@@ -35,7 +39,9 @@ export function BarcodeScanner({
   const [barcode, setBarcode] = useState("");
   const [lookup, setLookup] = useState<BarcodeLookupResponse | null>(null);
   const [draft, setDraft] = useState<FoodDraftPayload | null>(null);
-  const [amount, setAmount] = useState<MealAmountState>(defaultMealAmountState());
+  const [amount, setAmount] = useState<MealAmountState>(
+    defaultMealAmountState(null, { loggedDate: defaultLogDate })
+  );
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,7 +128,7 @@ export function BarcodeScanner({
       const response = await api.lookupBarcode(token, cleaned);
       setLookup(response);
       setDraft(response.draft ?? null);
-      setAmount(defaultMealAmountState(response.food ?? response.draft));
+      setAmount(defaultMealAmountState(response.food ?? response.draft, { loggedDate: defaultLogDate }));
       setScannerMessage(response.message);
     } catch (error) {
       onError(error);
@@ -147,9 +153,11 @@ export function BarcodeScanner({
       await api.createMealLog(token, {
         food_id: food.id,
         meal_type: amount.mealType,
-        serving_multiplier: servingMultiplierForAmount(food, amount)
+        serving_multiplier: servingMultiplierForAmount(food, amount),
+        logged_at: loggedAtForMealAmount(amount),
+        pull_from_pantry: true
       });
-      await onLogged();
+      await onLogged(amount.loggedDate);
     } catch (error) {
       onError(error);
     } finally {
@@ -231,7 +239,7 @@ export function BarcodeScanner({
             type="button"
           >
             <Plus size={18} />
-            Add to today's meals
+            {mealAmountActionLabel(amount, "Add")}
           </button>
         </section>
       ) : null}
@@ -251,7 +259,7 @@ export function BarcodeScanner({
             type="button"
           >
             <Plus size={18} />
-            Save and add to today
+            Save and {mealAmountActionLabel(amount, "add").toLowerCase()}
           </button>
         </section>
       ) : null}

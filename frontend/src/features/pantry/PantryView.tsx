@@ -1,8 +1,9 @@
-import { Package, Plus, ScanBarcode, Trash2 } from "lucide-react";
+import { Package, Pencil, Plus, Save, ScanBarcode, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
 import type { Food, FoodDraftPayload, Household, PantryItem } from "../../types";
+import { confirmAction } from "../../utils/confirm";
 import { FoodBarcodePicker } from "../add/FoodBarcodePicker";
 
 type PantryDraft = {
@@ -125,6 +126,9 @@ export function PantryView({
   }
 
   async function deleteItem(itemId: string) {
+    if (!confirmAction("Remove this pantry item?")) {
+      return;
+    }
     try {
       await api.deletePantryItem(token, itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
@@ -258,7 +262,7 @@ export function PantryView({
                 item={item}
                 key={item.id}
                 onDelete={() => void deleteItem(item.id)}
-                onUpdate={(payload) => void updateItem(item, payload)}
+                onUpdate={(payload) => updateItem(item, payload)}
               />
             ))
           )}
@@ -275,8 +279,9 @@ function PantryItemRow({
 }: {
   item: PantryItem;
   onDelete: () => void;
-  onUpdate: (payload: Record<string, unknown>) => void;
+  onUpdate: (payload: Record<string, unknown>) => Promise<void> | void;
 }) {
+  const [editing, setEditing] = useState(false);
   const [quantity, setQuantity] = useState(item.quantity ?? 0);
   const [quantityUnit, setQuantityUnit] = useState(item.quantity_unit ?? "");
   const [location, setLocation] = useState(item.storage_location ?? "");
@@ -289,42 +294,95 @@ function PantryItemRow({
     setThreshold(item.low_stock_threshold ?? 0);
   }, [item.quantity, item.quantity_unit, item.storage_location, item.low_stock_threshold]);
 
+  function resetDraft() {
+    setQuantity(item.quantity ?? 0);
+    setQuantityUnit(item.quantity_unit ?? "");
+    setLocation(item.storage_location ?? "");
+    setThreshold(item.low_stock_threshold ?? 0);
+  }
+
+  async function saveItem() {
+    await onUpdate({
+      quantity,
+      quantity_unit: quantityUnit || null,
+      storage_location: location || null,
+      low_stock_threshold: threshold || null
+    });
+    setEditing(false);
+  }
+
   return (
     <article className={`pantry-item ${item.is_low_stock ? "low" : ""}`}>
       <div>
         <strong>{item.name}</strong>
         <span>
-          {item.storage_location || "No location"} · {item.expires_on ? `expires ${item.expires_on}` : "no expiry"}
+          {formatPantryQuantity(item.quantity, item.quantity_unit)} · {item.storage_location || "No location"} · {item.expires_on ? `expires ${item.expires_on}` : "no expiry"}
         </span>
+        {item.low_stock_threshold ? <span>Low stock at {formatPantryQuantity(item.low_stock_threshold, item.quantity_unit)}</span> : null}
       </div>
-      <input type="number" min={0} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} aria-label={`${item.name} quantity`} />
-      <input value={quantityUnit} onChange={(event) => setQuantityUnit(event.target.value)} aria-label={`${item.name} unit`} />
-      <input value={location} onChange={(event) => setLocation(event.target.value)} aria-label={`${item.name} location`} />
-      <input type="number" min={0} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} aria-label={`${item.name} low stock threshold`} />
-      <button
-        className="secondary-button compact-button"
-        onClick={() => onUpdate({
-          quantity,
-          quantity_unit: quantityUnit || null,
-          storage_location: location || null,
-          low_stock_threshold: threshold || null
-        })}
-        type="button"
-      >
-        Save
-      </button>
-      <button
-        className="secondary-button compact-button"
-        onClick={() => onUpdate({ status: item.status === "active" ? "depleted" : "active" })}
-        type="button"
-      >
-        {item.status === "active" ? "Deplete" : "Restore"}
-      </button>
-      <button className="icon-button danger" onClick={onDelete} type="button" aria-label={`Remove ${item.name}`}>
-        <Trash2 size={17} />
-      </button>
+      {editing ? (
+        <>
+          <div className="pantry-edit-fields">
+            <label>
+              Quantity
+              <input type="number" min={0} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} aria-label={`${item.name} quantity`} />
+            </label>
+            <label>
+              Unit
+              <input value={quantityUnit} onChange={(event) => setQuantityUnit(event.target.value)} aria-label={`${item.name} unit`} />
+            </label>
+            <label>
+              Location
+              <input value={location} onChange={(event) => setLocation(event.target.value)} aria-label={`${item.name} location`} />
+            </label>
+            <label>
+              Low stock
+              <input type="number" min={0} value={threshold} onChange={(event) => setThreshold(Number(event.target.value))} aria-label={`${item.name} low stock threshold`} />
+            </label>
+          </div>
+          <div className="row-actions pantry-row-actions">
+            <button className="primary-button compact-button" onClick={() => void saveItem()} type="button">
+              <Save size={15} />
+              Save
+            </button>
+            <button
+              className="secondary-button compact-button"
+              onClick={() => {
+                resetDraft();
+                setEditing(false);
+              }}
+              type="button"
+            >
+              <X size={15} />
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="row-actions pantry-row-actions">
+          <button className="secondary-button compact-button" onClick={() => setEditing(true)} type="button">
+            <Pencil size={15} />
+            Edit
+          </button>
+          <button
+            className="secondary-button compact-button"
+            onClick={() => void onUpdate({ status: item.status === "active" ? "depleted" : "active" })}
+            type="button"
+          >
+            {item.status === "active" ? "Deplete" : "Restore"}
+          </button>
+          <button className="icon-button danger" onClick={onDelete} type="button" aria-label={`Remove ${item.name}`}>
+            <Trash2 size={17} />
+          </button>
+        </div>
+      )}
     </article>
   );
+}
+
+function formatPantryQuantity(value?: number | null, unit?: string | null) {
+  const quantity = value ?? 0;
+  return `${quantity} ${unit || "units"}`;
 }
 
 function daysUntil(date: string) {

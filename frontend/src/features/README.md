@@ -1,5 +1,7 @@
 # Frontend Feature Modules
 
+Related documentation: [Project README](../../../README.md), [Architecture](../../../ARCHITECTURE.md), [API](../../../API.md), [Progress](../../../PROGRESS.md).
+
 Feature folders provide the target ownership boundaries for PantryPulse UI work:
 
 - `auth`

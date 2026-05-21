@@ -1,4 +1,4 @@
-import { round } from "../../utils/format";
+import { loggedAtForDate, round, todayIso } from "../../utils/format";
 
 export type MealAmountBasis = {
   serving_size_amount: number;
@@ -14,17 +14,26 @@ export type MealAmountMode = "servings" | "grams";
 
 export type MealAmountState = {
   mealType: string;
+  loggedDate: string;
   mode: MealAmountMode;
   servings: number;
   grams: number;
 };
 
-export function defaultMealAmountState(food?: MealAmountBasis | null): MealAmountState {
+const mealPreferenceKey = "pantrypulse.lastMealType";
+const allowedMealTypes = ["breakfast", "lunch", "dinner", "snack"];
+
+export function defaultMealAmountState(
+  food?: MealAmountBasis | null,
+  overrides: Partial<MealAmountState> = {}
+): MealAmountState {
   return {
-    mealType: "snack",
+    mealType: overrides.mealType ?? defaultMealType(),
+    loggedDate: overrides.loggedDate ?? todayIso(),
     mode: "servings",
-    servings: 1,
-    grams: defaultGramAmount(food)
+    servings: overrides.servings ?? 1,
+    grams: overrides.grams ?? defaultGramAmount(food),
+    ...overrides
   };
 }
 
@@ -54,6 +63,16 @@ export function mealAmountPreview(food: MealAmountBasis, amount: MealAmountState
   };
 }
 
+export function loggedAtForMealAmount(amount: MealAmountState) {
+  return loggedAtForDate(amount.loggedDate || todayIso());
+}
+
+export function mealAmountActionLabel(amount: MealAmountState, action = "Add") {
+  return amount.loggedDate === todayIso()
+    ? `${action} to today`
+    : `${action} to ${amount.loggedDate}`;
+}
+
 export function MealAmountControls({
   food,
   value,
@@ -75,17 +94,30 @@ export function MealAmountControls({
     });
   }
 
+  function setMealType(mealType: string) {
+    rememberMealType(mealType);
+    onChange({ ...value, mealType });
+  }
+
   return (
     <div className="meal-amount-controls">
       <div className="number-grid">
         <label>
           Meal
-          <select value={value.mealType} onChange={(event) => onChange({ ...value, mealType: event.target.value })}>
+          <select value={value.mealType} onChange={(event) => setMealType(event.target.value)}>
             <option value="breakfast">Breakfast</option>
             <option value="lunch">Lunch</option>
             <option value="dinner">Dinner</option>
             <option value="snack">Snack</option>
           </select>
+        </label>
+        <label>
+          Date
+          <input
+            type="date"
+            value={value.loggedDate}
+            onChange={(event) => onChange({ ...value, loggedDate: event.target.value || todayIso() })}
+          />
         </label>
         <label>
           Amount type
@@ -133,6 +165,31 @@ export function MealAmountControls({
         </label>
       )}
 
+      <div className="amount-shortcuts" aria-label="Quick amount choices">
+        <button type="button" onClick={() => onChange({ ...value, mode: "servings", servings: 0.5 })}>
+          0.5x
+        </button>
+        <button type="button" onClick={() => onChange({ ...value, mode: "servings", servings: 1 })}>
+          1x
+        </button>
+        <button type="button" onClick={() => onChange({ ...value, mode: "servings", servings: 1.5 })}>
+          1.5x
+        </button>
+        <button type="button" onClick={() => onChange({ ...value, mode: "servings", servings: 2 })}>
+          2x
+        </button>
+        {gramsAvailable ? (
+          <>
+            <button type="button" onClick={() => onChange({ ...value, mode: "grams", grams: 100 })}>
+              100g
+            </button>
+            <button type="button" onClick={() => onChange({ ...value, mode: "grams", grams: Math.round(food.serving_size_amount) })}>
+              Label
+            </button>
+          </>
+        ) : null}
+      </div>
+
       <p className="amount-preview">
         {round(preview.calories)} kcal · {round(preview.protein_g)}p / {round(preview.carbs_g)}c / {round(preview.fat_g)}f
         <span>1 portion = {round(food.serving_size_amount)} {food.serving_size_unit}</span>
@@ -146,5 +203,49 @@ function defaultGramAmount(food?: MealAmountBasis | null) {
 }
 
 function isGramUnit(unit: string) {
-  return ["g", "gram", "grams"].includes(unit.trim().toLowerCase());
+  return ["g", "gram", "grams", "gramme", "grammes"].includes(unit.trim().toLowerCase());
+}
+
+function defaultMealType() {
+  const saved = storedMealType();
+  if (saved) {
+    return saved;
+  }
+  const hour = new Date().getHours();
+  if (hour < 10) {
+    return "breakfast";
+  }
+  if (hour < 14) {
+    return "lunch";
+  }
+  if (hour < 21) {
+    return "dinner";
+  }
+  return "snack";
+}
+
+function storedMealType() {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const value = window.localStorage.getItem(mealPreferenceKey);
+    return value && allowedMealTypes.includes(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberMealType(mealType: string) {
+  if (!allowedMealTypes.includes(mealType)) {
+    return;
+  }
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(mealPreferenceKey, mealType);
+  } catch {
+    // Ignore storage failures; meal logging should still work.
+  }
 }

@@ -2,6 +2,11 @@ export type User = {
   id: string;
   email: string;
   display_name: string;
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  body_fat_percent?: number | null;
+  birth_year?: number | null;
+  sex_for_bmr?: "male" | "female" | string | null;
   is_admin: boolean;
   role?: "admin" | string;
 };
@@ -113,6 +118,7 @@ export type HouseholdMacroTotals = {
   carbs_g: number;
   fat_g: number;
   fiber_g: number;
+  created_at?: string;
 };
 
 export type HouseholdAnalytics = {
@@ -386,6 +392,8 @@ export type Goal = {
   fiber_g: number;
   step_goal: number;
   goal_type: string;
+  activity_level?: string;
+  goal_pace_kg_per_week?: number;
   updated_at: string;
 };
 
@@ -426,6 +434,31 @@ export type DailyHealthResponse = {
   date: string;
   totals: HealthDailyTotals;
   samples: HealthSample[];
+};
+
+export type HealthTrendPoint = {
+  date: string;
+  latest_weight_kg?: number | null;
+  latest_weight_recorded_at?: string | null;
+  latest_body_fat_percent?: number | null;
+  latest_body_fat_recorded_at?: string | null;
+};
+
+export type HealthTrendMetricSummary = {
+  latest?: number | null;
+  latest_date?: string | null;
+  first?: number | null;
+  first_date?: string | null;
+  change?: number | null;
+};
+
+export type HealthTrendsResponse = {
+  days: number;
+  start_date: string;
+  end_date: string;
+  weight: HealthTrendMetricSummary;
+  body_fat: HealthTrendMetricSummary;
+  points: HealthTrendPoint[];
 };
 
 export type SyncHealthResponse = {

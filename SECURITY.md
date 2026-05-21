@@ -1,5 +1,7 @@
 # Security And Privacy
 
+Related documentation: [README](README.md), [Architecture](ARCHITECTURE.md), [API](API.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
+
 ## Current Security Model
 
 - User-owned records are encrypted in application code before being written to PostgreSQL.
@@ -8,7 +10,7 @@
 - Passwords are hashed with Argon2.
 - JWTs are signed with `JWT_SECRET`.
 - Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
-- Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, or barcode values.
+- Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe calls, health sample uploads, health provider sync, and account export/import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, barcode values, or provider request values.
 - The first active user becomes admin.
 - Later registrations are member accounts, even when an invitation code is supplied.
 - Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
@@ -26,16 +28,17 @@
 - Restrict database access to trusted services.
 - Keep `.env` private.
 - Set `ALTCHA_HMAC_SECRET` and `ALTCHA_HMAC_KEY_SECRET` to long random values if you want ALTCHA secret rotation independent of `JWT_SECRET`.
-- Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
+- Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, `EXTERNAL_RECIPE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SAMPLE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`, `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
 
 ## Encrypted At Rest
 
 The backend encrypts these payloads before storage:
 
-- User email and display name
+- User email, display name, weight, height, and body fat percentage
 - Food names, barcodes, serving data, and nutrition values
 - Meal log names, macro snapshots, serving multipliers, meal type, and exact logged timestamps
 - Goal targets and goal type
+- Goal activity level and weekly pace
 - Health sample values, exact sample timestamps, sample kind, and connection metadata
 - Household names
 - OCR and AI food-entry drafts, including raw OCR text and parsed nutrition fields
@@ -62,7 +65,7 @@ Recipe suggestions are computed server-side from decrypted accessible recipes, p
 Instance-wide food sharing is admin-only; regular users can keep foods local or share them with households where they are members.
 Household analytics are based on explicitly shared household meals, recipes, challenges, and check-ins. Personal meal logs and raw health samples are not automatically included in household analytics.
 
-Normal user UI does not render role labels or admin diagnostics. The user profile API exposes `is_admin` for gating and omits the raw role string for non-admin users. Detailed provider configuration and admin notes are returned only from `/api/admin/provider-status`, which requires admin permissions.
+Normal user UI does not render role labels or admin diagnostics. The user profile API exposes `is_admin` for gating and omits the raw role string for non-admin users. User-managed profile metrics, including BMR/BMI inputs, are encrypted at rest and returned only to the authenticated user. Detailed provider configuration and admin notes are returned only from `/api/admin/provider-status`, which requires admin permissions.
 
 Account export, import, and deletion are authenticated backend operations. Account exports decrypt only the requesting user's encrypted payloads into a downloadable JSON document and omit raw health bridge token secrets. Account import restores a prior export into the currently authenticated account with fresh record IDs, re-bound ownership, remapped relationships where possible, and freshly encrypted payloads. Account deletion has no target-user parameter: it uses the bearer token's user id, requires the current password plus an explicit `DELETE` confirmation, cascades private user-owned records, deletes private local foods owned by the user, and relies on foreign-key `SET NULL` for shared records that should remain in households or instance-wide data.
 
@@ -70,7 +73,11 @@ User invitations are optional signup aids, not an authorization elevation path. 
 
 ALTCHA challenges are stored by blind index after issuance and marked used after successful registration verification. Reusing the same solved payload is rejected even if the signed proof-of-work remains within its cryptographic expiry window.
 
-The Samsung Health Android bridge keeps Samsung Health reads on the user's device. It uploads only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The bridge stores its token with an Android Keystore-backed AES-GCM key; production use should point it at an HTTPS backend with a device-trusted certificate.
+Native health bridges keep Samsung Health or Apple Health reads on the user's device. They upload only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The Samsung bridge stores its token with an Android Keystore-backed AES-GCM key; the Apple Health bridge stores its token in Keychain. Production bridges should point at an HTTPS backend with a device-trusted certificate.
+
+Health weight and body fat samples do not automatically overwrite profile metrics. Updating profile metrics from Health requires an explicit user action, and the profile update uses the authenticated profile endpoint for the current user only.
+
+Health trend responses are scoped to the authenticated user. The backend uses plaintext health sample date buckets to find the requested range, then decrypts only matching samples before returning latest weight/body-fat values and period summaries.
 
 ## Known Gaps
 

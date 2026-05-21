@@ -20,6 +20,7 @@ describe("meal amount controls", () => {
   it("converts grams into serving multiplier from the nutrition label serving size", () => {
     const multiplier = servingMultiplierForAmount(gramFood, {
       mealType: "snack",
+      loggedDate: "2026-05-19",
       mode: "grams",
       servings: 1,
       grams: 75
@@ -31,6 +32,7 @@ describe("meal amount controls", () => {
   it("previews macros for entered grams", () => {
     const preview = mealAmountPreview(gramFood, {
       mealType: "snack",
+      loggedDate: "2026-05-19",
       mode: "grams",
       servings: 1,
       grams: 75
@@ -49,6 +51,7 @@ describe("meal amount controls", () => {
     expect(defaultMealAmountState(servingFood).grams).toBe(100);
     expect(servingMultiplierForAmount(servingFood, {
       mealType: "snack",
+      loggedDate: "2026-05-19",
       mode: "grams",
       servings: 2,
       grams: 75

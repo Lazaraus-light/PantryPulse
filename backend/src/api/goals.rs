@@ -28,6 +28,8 @@ pub struct GoalDto {
     pub fiber_g: f64,
     pub step_goal: i32,
     pub goal_type: String,
+    pub activity_level: String,
+    pub goal_pace_kg_per_week: f64,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -40,6 +42,10 @@ struct GoalPrivateData {
     fiber_g: f64,
     step_goal: i32,
     goal_type: String,
+    #[serde(default = "default_activity_level")]
+    activity_level: String,
+    #[serde(default)]
+    goal_pace_kg_per_week: f64,
 }
 
 impl Default for GoalPrivateData {
@@ -52,6 +58,8 @@ impl Default for GoalPrivateData {
             fiber_g: 30.0,
             step_goal: 8000,
             goal_type: "maintenance".to_string(),
+            activity_level: default_activity_level(),
+            goal_pace_kg_per_week: 0.0,
         }
     }
 }
@@ -77,6 +85,8 @@ impl EncryptedGoalRecord {
             fiber_g: private.fiber_g,
             step_goal: private.step_goal,
             goal_type: private.goal_type,
+            activity_level: normalize_activity_level(&private.activity_level),
+            goal_pace_kg_per_week: private.goal_pace_kg_per_week,
             updated_at: self.updated_at,
         })
     }
@@ -91,6 +101,8 @@ pub struct UpsertGoalRequest {
     pub fiber_g: f64,
     pub step_goal: i32,
     pub goal_type: String,
+    pub activity_level: Option<String>,
+    pub goal_pace_kg_per_week: Option<f64>,
 }
 
 #[utoipa::path(
@@ -122,6 +134,11 @@ pub async fn upsert_current_goal(
     Json(payload): Json<UpsertGoalRequest>,
 ) -> Result<Json<GoalDto>, AppError> {
     validate_goal(&payload)?;
+    let activity_level = payload
+        .activity_level
+        .as_deref()
+        .map(normalize_activity_level)
+        .unwrap_or_else(default_activity_level);
     let private = GoalPrivateData {
         target_calories: payload.target_calories,
         protein_g: payload.protein_g,
@@ -130,6 +147,8 @@ pub async fn upsert_current_goal(
         fiber_g: payload.fiber_g,
         step_goal: payload.step_goal,
         goal_type: payload.goal_type.trim().to_string(),
+        activity_level,
+        goal_pace_kg_per_week: payload.goal_pace_kg_per_week.unwrap_or(0.0),
     };
     let goal_ciphertext = state.crypto.encrypt_json("goals.current.v1", &private)?;
 
@@ -196,5 +215,37 @@ fn validate_goal(payload: &UpsertGoalRequest) -> Result<(), AppError> {
     if payload.goal_type.trim().is_empty() {
         return Err(AppError::bad_request("goal type is required"));
     }
+    if let Some(activity_level) = payload.activity_level.as_deref() {
+        if !is_supported_activity_level(activity_level) {
+            return Err(AppError::bad_request("activity level is not supported"));
+        }
+    }
+    if let Some(goal_pace) = payload.goal_pace_kg_per_week {
+        if !goal_pace.is_finite() || !(-1.0..=1.0).contains(&goal_pace) {
+            return Err(AppError::bad_request(
+                "goal pace must be between -1 and 1 kg per week",
+            ));
+        }
+    }
     Ok(())
+}
+
+fn default_activity_level() -> String {
+    "moderate".to_string()
+}
+
+fn normalize_activity_level(value: &str) -> String {
+    let normalized = value.trim().to_lowercase();
+    if is_supported_activity_level(&normalized) {
+        normalized
+    } else {
+        default_activity_level()
+    }
+}
+
+fn is_supported_activity_level(value: &str) -> bool {
+    matches!(
+        value.trim().to_lowercase().as_str(),
+        "sedentary" | "light" | "moderate" | "active" | "very_active"
+    )
 }

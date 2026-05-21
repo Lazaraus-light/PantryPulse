@@ -1,5 +1,7 @@
 # PantryPulse Progress
 
+Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md).
+
 ## Account Portability, Registration ALTCHA, And Scanner Expansion
 
 ### Completed
@@ -9,6 +11,7 @@
 - Added `GET /api/auth/altcha` and required the widget-generated `altcha` payload for account registration.
 - Added database-backed single-use ALTCHA challenge claims and blind-index auth throttling for registration, login, and challenge issuance.
 - Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
+- Extended blind-index throttling to account export, health sample uploads, health provider sync, and external recipe provider calls.
 - Changed registration so the first active user becomes admin and every later registration becomes a normal member account.
 - Added authenticated invitation creation, listing, and revocation under Settings > Profile.
 - Invitation codes can optionally be restricted to one email address and are accepted during registration without granting admin permissions.
@@ -18,6 +21,24 @@
 - Added camera barcode scanning to Settings > Pantry for scanned pantry item creation.
 - Added camera barcode scanning to Settings > Shopping for scanned shopping item creation.
 - Reused the existing local-first/Open Food Facts barcode lookup path for meal, pantry, and shopping scanning.
+- Added authenticated meal edit and copy endpoints scoped to the current user.
+- Added date-aware Add logging, Diary/Today meal copy/edit controls, smarter meal defaults, and quick portion/gram shortcuts.
+- Added Diary activity totals, workout history, and daily health sample history using the selected Diary date.
+- Expanded manual Health logging so users without Samsung Health or Garmin sync can log walks/workouts with activity type, duration, optional steps/calories/distance/notes, and readable activity labels in Diary.
+- Grouped multi-sample activities in Health and Diary so one walk/workout no longer appears as separate workout, steps, and calories entries.
+- Added encrypted profile metrics for user-managed weight, height, and body fat percentage under Settings > Profile.
+- Added profile-aware goal suggestions that persist activity level and weekly pace, calculate BMI/BMR from encrypted profile inputs, estimate maintenance calories from BMR, and apply suggested calories/macros only when the user chooses to.
+- Added opt-in Health-to-Profile metric updates so weight and body fat samples can update the user's encrypted profile only when explicitly selected.
+- Added `GET /api/health/trends` and frontend Health/Diary body trend panels for 7/30/90 day weight and body-fat changes.
+- Added a Diary weight path graph that compares logged weight against the user's selected weekly goal pace.
+- Updated Diary/Health current body metrics so health-provider samples are preferred and encrypted profile weight/body-fat values are used as the current fallback.
+- Expanded Settings > Admin into sectioned Overview, Integrations, Diagnostics, and Security views with provider setup summaries and searchable/filterable admin-only provider diagnostics.
+- Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
+- Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
+- Streamlined frontend daily-use flows: unified Add food search/recent/favorites, grouped Settings tabs, added destructive-action confirmations, compacted pantry rows behind edit mode, added checked-item shopping actions, added recipe filters, added Health logging presets, and removed demo defaults from Household forms.
+- Confirmed Apple Health should be implemented as a native iOS HealthKit bridge, not direct browser access, with scoped upload into the existing encrypted health sample API.
+- Added Apple Health as an `ios_bridge` provider with `APPLE_HEALTH_ENABLED`, Settings > Devices bridge-token support, admin provider diagnostics, and a SwiftUI HealthKit bridge app.
+- Connected project documentation through the root README documentation index and added cross-links between API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
 - Updated API, architecture, security, README, changelog, and progress documentation.
 
 ### API Changes
@@ -28,13 +49,18 @@
 - Added `GET /api/auth/invitations`.
 - Added `POST /api/auth/invitations`.
 - Added `DELETE /api/auth/invitations/{invitation_id}`.
+- Added `PATCH /api/auth/me`.
 - Added `POST /api/account/import`.
+- Added `GET /api/health/trends`.
+- Added `PATCH /api/meals/{meal_log_id}`.
+- Added `POST /api/meals/{meal_log_id}/copy`.
+- Extended `PUT /api/goals/current` with encrypted `activity_level` and `goal_pace_kg_per_week`.
 
 ### Verification
 
 - `npm run build` succeeds for the frontend.
-- `npm run test` passes 15 frontend tests.
-- `docker run ... cargo test` passes 18 backend unit tests.
+- `npm run test` passes 19 frontend tests.
+- `docker run ... cargo test` passes 24 backend unit tests.
 - `git diff --check` passes.
 - `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
 - `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
@@ -129,10 +155,11 @@
 
 - Added encrypted health sample storage.
 - Added encrypted health connection metadata storage.
-- Added health provider descriptors for Mock, Health Connect, Samsung Health, and Garmin.
+- Added health provider descriptors for Mock, Health Connect, Samsung Health, Apple Health, and Garmin.
 - Added direct mock provider sync for local validation.
 - Added manual health sample import endpoint for bridge/export flows.
 - Added Android Samsung Health bridge scaffold for phone-side permissions, daily sample reads, and encrypted backend upload.
+- Added Apple Health provider support and a native SwiftUI iOS HealthKit bridge for scoped encrypted sample upload.
 - Added scoped health bridge tokens with blind-index lookup, encrypted metadata, expiry, revocation, and Settings > Devices QR/payload pairing management.
 - Added backend tests for bridge token creation, expiry, revocation, scoped sample writes, and rejection as normal session tokens.
 - Mark Samsung Health bridge uploads as connected after successful backend sample insert.
@@ -145,9 +172,10 @@
 
 - Build the Android Health Connect bridge/export flow.
 - Validate and harden Samsung Health bridge builds on a physical Android device.
+- Validate and harden the Apple Health bridge on a physical iPhone with a signed HealthKit-capable app ID.
 - Add Garmin OAuth, token encryption, and provider API sync.
 - Add provider-specific deduplication tests.
-- Add health trend analytics and sleep/intake/workout insights.
+- Add sleep/intake/workout insights.
 
 ### Architecture Decisions
 
@@ -158,18 +186,19 @@
 
 ### Known Issues
 
-- Health Connect and Samsung Health are not directly readable from the web frontend; they need a trusted bridge or export flow.
+- Health Connect, Samsung Health, and Apple Health are not directly readable from the web frontend; they need a trusted bridge or export flow.
 - Garmin is represented as an adapter slot, but OAuth/token sync is not implemented.
 
 ### Technical Debt
 
 - Runtime admin settings for health providers are accepted but not yet merged into effective feature flags.
-- Health summaries currently decrypt a single day of samples in the backend; longer trend queries will need bounded range handling.
+- Health trend queries decrypt bounded ranges in the backend; broader analytics still need aggregation limits and pagination if ranges grow beyond the current 90-day cap.
 
 ### API Changes
 
 - Added `GET /api/health/providers`.
 - Added `GET /api/health/daily`.
+- Added `GET /api/health/trends`.
 - Added `POST /api/health/samples`.
 - Added `GET /api/health/bridge-tokens`.
 - Added `POST /api/health/bridge-tokens`.

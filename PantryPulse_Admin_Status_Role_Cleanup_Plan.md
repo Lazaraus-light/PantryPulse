@@ -1,5 +1,7 @@
 # PantryPulse — Admin, Status, Registration Wording, and Role Visibility Cleanup Plan
 
+Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [API](API.md).
+
 ## Implementation Status
 
 Core cleanup is implemented:
@@ -10,6 +12,8 @@ Core cleanup is implemented:
 - `Settings > Admin` is hidden from non-admin users.
 - Health provider diagnostics were replaced with simple connection prompts.
 - Technical status, diagnostics, build details, OpenAPI links, and provider details now live under `Settings > Admin`.
+- `Settings > Admin` now has sectioned Overview, Integrations, Diagnostics, and Security views with provider setup summaries.
+- Admin provider diagnostics can be searched and filtered by setup state, availability, disabled state, provider type, status, and admin notes.
 - The normal-user `Settings > Status` tab was removed.
 - `GET /api/admin/provider-status` returns detailed provider diagnostics and requires admin permissions.
 - Frontend tests cover non-admin role/status hiding and admin provider notes.
@@ -17,16 +21,210 @@ Core cleanup is implemented:
 - Playwright E2E tests cover non-admin Settings privacy, admin status/provider details, and Health connection copy.
 - Registration now uses database-backed single-use ALTCHA challenge claims plus blind-index throttling for registration, login, and challenge issuance.
 - Blind-index throttling now also covers invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
+- Blind-index throttling now also covers account export, health sample uploads, health provider sync, and external recipe provider calls.
 
 Remaining follow-up:
 
 - Keep normal-user provider messages short and non-technical in Health or Devices only.
+- Add a user-flow roadmap that improves first-run setup, daily logging, meal planning, insights, accessibility, and habit support without removing existing pantry, shopping, recipe, health, admin, security, or data-portability functionality.
 - Continue broader meal planning, authorization coverage, and suggestion interaction tests.
 - Add the end-user, security, and privacy improvements listed in the future iteration backlog below.
 
 ## Future Iteration Backlog
 
 These items track remaining future work after the admin-only status consolidation.
+
+### Product UX And User Flow Roadmap
+
+PantryPulse should keep its current privacy-first, self-hosted, pantry-aware feature set while making the main user path feel closer to polished nutrition apps.
+
+Comparable app lessons to keep in mind:
+
+- MyFitnessPal-level speed: fast search, barcode logging, saved meals/recipes, reminders, and clear daily targets.
+- Cronometer-level confidence: trustworthy nutrition details, trend views, biometrics, and deeper nutrient insight where the data exists.
+- YAZIO-level habit flow: guided setup, visual progress, simple recipes, grocery list handoff, optional lifestyle tracking, and motivating but non-judgmental feedback.
+- PantryPulse-specific advantage: private encrypted storage, account export/import/delete, household support, admin observability, pantry readiness, shopping-list handoff, and self-hosted deployment.
+
+Do not remove or weaken existing functionality while improving flow:
+
+- Keep the Rust backend, Docker support, PostgreSQL storage, encryption-at-rest model, ALTCHA registration, invitations, account export/import/delete, and admin-only diagnostics.
+- Keep the current main navigation: `Today`, `Health`, `Add`, `Diary`, `Settings`.
+- Keep barcode scanning, nutrition label OCR, manual food creation, favorites/recent foods, portion and gram logging, pantry pull on meal logging, and recipe logging.
+- Keep private and household pantry, shopping, recipes, meal logging, health samples, bridge tokens, Samsung/Apple bridge scaffolds, Garmin/Health Connect provider slots, and admin provider diagnostics.
+- Keep normal-user UI free of role labels, runtime details, provider diagnostics, OpenAPI links, missing environment variable names, and technical status panels.
+
+#### Target First-Run Flow
+
+1. User registers or logs in.
+2. App offers a short setup checklist:
+   - profile basics: name, weight, height, birth year, sex-for-BMR, optional body fat
+   - goal: weight loss, maintenance, weight gain, or muscle gain
+   - activity level and weekly pace
+   - optional first pantry scan or manual pantry item
+   - optional health device setup
+   - optional household/invitation setup
+3. User lands on `Today` with a clear next action:
+   - `Add food`
+   - `Scan barcode`
+   - `Log again`
+   - `Plan meal`
+   - `Connect health data`
+
+Best-practice requirements:
+
+- Onboarding must be skippable and resumable.
+- Goal suggestions must remain editable and must not silently overwrite user-entered targets.
+- Profile metrics should explain why they are used: BMI, BMR, maintenance calories, goal suggestions, and weight trend projection.
+- No setup screen should require household, provider, pantry, or recipe use before basic food logging works.
+
+#### Target Daily Logging Flow
+
+`Today` should become the fastest path for repeat use.
+
+Recommended flow:
+
+1. Show calorie and macro progress at a glance.
+2. Show the most useful next action based on current state:
+   - no meals today: `Add first meal`
+   - recently logged foods exist: `Log again`
+   - recipes are pantry-ready: `Cook from pantry`
+   - shopping list has checked items: `Move checked to pantry`
+   - device not connected: small `Connect device` prompt
+3. Let users copy/edit/delete meals without leaving Today.
+4. Add `usual meals` or `log again` shortcuts for common combinations.
+5. Keep a lightweight weekly summary reachable from Today or Diary.
+
+Acceptance criteria:
+
+- A returning user can log a recent food in two or three taps.
+- A scanned barcode can still be applied directly to a meal, pantry, or shopping list.
+- Portion and gram controls remain available for label-accurate logging.
+- Manual food entry remains available whenever lookup or scanning fails.
+
+#### Target Diary Flow
+
+Diary should be the history and trend surface, not just a duplicate of Health.
+
+Recommended flow:
+
+1. Date navigation remains prominent.
+2. Meal history stays grouped by meal type.
+3. Workout history and other health samples remain visible.
+4. Weight graph shows actual trend against the selected goal pace.
+5. Add weekly/monthly summaries:
+   - average calories
+   - protein consistency
+   - logged days
+   - exercise minutes
+   - weight movement versus expected goal path
+6. Add optional notes/mood/symptoms only if they do not crowd out food logging.
+
+Acceptance criteria:
+
+- Diary makes it obvious whether the user is moving toward their goal.
+- Health entries are not duplicated between grouped activity rows and raw sample rows.
+- The user can edit or copy a past meal and preserve pantry-pull behavior.
+
+#### Target Recipes, Meal Planning, Pantry, And Shopping Flow
+
+This is PantryPulse's main differentiator and should stay central.
+
+Recommended flow:
+
+1. Recipes remain searchable and filterable by pantry readiness.
+2. Recipe cards keep per-serving calorie estimates and selected-serving calorie estimates.
+3. Users can log a recipe and optionally pull ingredients from pantry.
+4. Users can add missing recipe ingredients to shopping with selected servings.
+5. Add weekly meal planning:
+   - assign recipes or foods to future dates and meal types
+   - log planned meals to Diary
+   - generate shopping list from planned meals
+   - preserve pantry-ready highlighting
+6. Add leftovers and batch-cooking support:
+   - mark remaining servings
+   - log leftovers later
+   - optionally add leftovers to pantry/freezer
+7. Improve pantry quality of life:
+   - low-stock reminders
+   - expiration grouping
+   - quick restock from shopping history
+   - unit conversion and quantity normalization where reasonable
+8. Improve shopping quality of life:
+   - group by category/aisle if known
+   - keep checked-item actions
+   - move checked items to pantry in bulk
+   - preserve barcode scan-to-list
+
+Acceptance criteria:
+
+- A user can go from recipe suggestion to shopping list without manually retyping ingredients.
+- A user can see which recipes are cookable with pantry items.
+- A user can convert shopping progress into pantry inventory without duplicate typing.
+
+#### Target Health And Device Flow
+
+Health should stay user-centered and non-technical.
+
+Recommended flow:
+
+1. Show steps, calories burned, workout minutes, sleep, weight, and body-fat trend.
+2. Show provider connection prompts in plain language.
+3. Keep manual health logging for users without sync.
+4. Add provider-specific onboarding steps for Samsung Health, Apple Health, Health Connect, Garmin, and mock/demo mode.
+5. Add user-facing sync history:
+   - last successful import
+   - samples imported
+   - provider connected/not connected
+   - action needed, without env vars or stack details
+6. Keep technical provider diagnostics under Admin only.
+
+Acceptance criteria:
+
+- A non-admin user never sees provider configuration details.
+- A user without device sync can still log useful health data manually.
+- Weight/body-fat samples can update encrypted profile metrics only by explicit user action.
+
+#### Target Data, Privacy, And Trust Flow
+
+Data ownership should be visible but not scary.
+
+Recommended flow:
+
+1. Keep data export, import, and account deletion in Settings > Data.
+2. Add import preview before writing:
+   - record counts
+   - skipped records
+   - conflict handling
+   - ownership rebinding summary
+3. Add deletion checklist:
+   - download reminder
+   - password confirmation
+   - `DELETE` confirmation
+   - clear post-delete sign-out
+4. Add privacy dashboard:
+   - encrypted data classes
+   - shared household data classes
+   - provider data sent/received
+   - account export contents
+
+Acceptance criteria:
+
+- Users understand what data is stored, encrypted, shared, exported, imported, and deleted.
+- Account deletion remains scoped to the authenticated user only.
+- Account import never overwrites another user's data.
+
+#### General UX Best Practices
+
+- Prefer progressive disclosure: keep advanced fields collapsed unless needed.
+- Every empty state should include the next useful action.
+- Keep destructive actions confirmed and reversible only where the backend supports reversal.
+- Use consistent button labels: `Add`, `Log`, `Save`, `Import`, `Export`, `Delete`.
+- Use short human copy for normal users and reserve operational language for Admin.
+- Preserve local form input during temporary network errors where possible.
+- Show loading states close to the affected action, not only as a global bar.
+- Keep touch targets large enough for mobile and keyboard focus visible for desktop.
+- Add keyboard and screen-reader coverage for Add, Diary, Settings, Recipes, Pantry, Shopping, Health, Data, and Admin.
+- Avoid adding fasting, mood, water, reminders, or AI photo features in a way that slows down the core food logging path.
 
 ### Status Consolidation Under Admin
 
@@ -62,6 +260,11 @@ Priority improvements for future product iterations:
 
 - Simplify Settings into task-focused areas: Profile, Goals, Household, Pantry, Shopping, Recipes, Devices, Theme, Data, and Admin for admins only.
 - Add a first-run setup path for goals, pantry basics, device connection, and optional household/invitation setup.
+- Add `Log again`, `usual meals`, and recent-meal shortcuts to Today and Add.
+- Add weekly and monthly Diary summaries for calories, macros, protein consistency, logged days, activity, and weight movement versus goal path.
+- Add lightweight reminders only after the core flows are stable: meal logging, water, weigh-ins, pantry expiry, and low stock.
+- Add optional water tracking if it stays simple and does not crowd out food logging.
+- Consider optional fasting, mood, symptom, and notes tracking only after food logging, recipe planning, and health sync are smooth.
 - Improve account data import with a preview step, conflict summary, skipped-record details, and a confirmation before writing restored data.
 - Improve account deletion with clearer warnings, export reminder, password confirmation, and a post-delete sign-out path that does not leak stale local state.
 - Polish invitation UX with copyable invite links, accepted/revoked/expired states, optional email delivery, and clearer recipient restrictions.
@@ -81,7 +284,7 @@ Priority improvements for future security and privacy iterations:
 - Review all status, provider, AI, OCR, health, recipe-provider, and federation endpoints for least-privilege response shapes.
 - Add passkeys/WebAuthn or another phishing-resistant second factor for admin accounts.
 - Add persistent session and device management with refresh-token rotation, per-device revocation, and visible last-used metadata.
-- Extend rate limiting and throttling beyond the currently covered auth, invitation, barcode, OCR, AI draft, and account import surfaces to provider sync, external recipe providers, account export, and health bridge uploads where needed.
+- Extend rate limiting and throttling beyond the currently covered auth, invitation, barcode, OCR, AI draft, recipe provider, health upload/sync, and account data surfaces to any new provider integrations as they are added.
 - Continue hardening ALTCHA with operational monitoring and stale challenge cleanup policies.
 - Add a CSRF strategy before using cookie-based auth, or document why bearer-token storage remains the chosen model.
 - Expand audit logs for admin status access, settings changes, invitation creation/revocation, account import/export, account deletion, bridge-token creation/revocation, and failed authorization checks.
@@ -97,15 +300,21 @@ Priority improvements for future security and privacy iterations:
 
 ### Future Implementation Order
 
-1. Split Admin into clearer panels: Overview, Status, Integrations, Security, Users/Invitations, and Diagnostics.
-2. Add user-safe connection summaries to Health and Devices where needed.
-3. Add session/device management and admin MFA/passkey support.
-4. Add privacy dashboard, data retention controls, and import preview.
-5. Add CI security scanning and expand authorization/privacy regression tests.
+1. Add first-run setup checklist and resumable onboarding for profile, goals, pantry, devices, and household.
+2. Add Today `Log again`/`usual meals` shortcuts and lightweight next-action prompts.
+3. Add Diary weekly/monthly summaries and improve goal-progress storytelling.
+4. Add weekly meal planning, leftovers, batch cooking, and planned-meal shopping-list generation.
+5. Improve pantry/shopping quality of life: expiry groups, low-stock reminders, quick restock, checked-to-pantry bulk flow, and unit normalization.
+6. Add user-safe connection summaries and sync history to Health and Devices.
+7. Add privacy dashboard, data retention controls, and account import preview.
+8. Add session/device management and admin MFA/passkey support.
+9. Add CI security scanning and expand authorization, privacy, accessibility, and end-to-end user-flow regression tests.
 
 ## Purpose
 
-This plan updates the latest PantryPulse direction with five specific changes:
+This plan updates the latest PantryPulse direction with the completed admin/privacy cleanup and the next product UX roadmap.
+
+The original cleanup covered five specific changes:
 
 1. Provider status should not live under `Health`.
 2. Technical status should move out of normal settings and into the admin panel.
@@ -113,7 +322,7 @@ This plan updates the latest PantryPulse direction with five specific changes:
 4. First-user-admin registration wording should be simplified to `User registration`.
 5. Normal users should not see role information or any role/admin visibility.
 
-The goal is to keep the regular user experience clean while giving admins a proper operational view.
+The continuing goal is to keep the regular user experience clean, fast, and privacy-preserving while giving admins a proper operational view and preserving PantryPulse's current pantry, shopping, recipe, health, household, data-portability, and self-hosted deployment functionality.
 
 ---
 
@@ -776,10 +985,11 @@ Do not rewrite the project from scratch.
 
 Current requested changes:
 
-1. Technical status is currently still available as a normal Settings tab.
-   Move technical status/diagnostics into:
-   - Settings > Admin > Status
+1. Technical status, diagnostics, and provider details belong under:
+   - Settings > Admin > Overview
    - Settings > Admin > Integrations
+   - Settings > Admin > Diagnostics
+   - Settings > Admin > Security
 
 2. Keep provider status visibility in the admin panel.
    Admins should be able to see provider availability/configuration for:
@@ -817,6 +1027,59 @@ Current requested changes:
 7. Enforce this both in the frontend and backend.
    Do not rely only on CSS hiding.
 
+Next product/user-flow direction:
+
+1. Keep the current main navigation:
+   - Today
+   - Health
+   - Add
+   - Diary
+   - Settings
+
+2. Add a resumable first-run setup checklist:
+   - profile metrics
+   - BMR/BMI-based goals
+   - pantry basics
+   - health device connection
+   - optional household/invitation setup
+
+3. Improve Today as the fastest daily-use surface:
+   - Log again
+   - Usual meals
+   - Scan barcode
+   - Cook from pantry
+   - Move checked shopping items to pantry
+   - lightweight next-action prompts
+
+4. Improve Diary as the history and trend surface:
+   - meal history
+   - workout history
+   - health sample history
+   - weight graph versus goal pace
+   - weekly/monthly summaries
+   - protein and calorie consistency
+
+5. Improve Recipes, Pantry, and Shopping as the app's differentiator:
+   - pantry-ready highlighting
+   - per-serving calorie estimates
+   - selected-serving shopping list actions
+   - weekly meal planning
+   - leftovers and batch cooking
+   - low-stock and expiration workflows
+   - checked shopping items to pantry
+
+6. Improve Health without exposing diagnostics:
+   - plain-language provider connection prompts
+   - manual logging for users without sync
+   - provider-specific onboarding
+   - sync history with user-safe wording
+
+7. Improve Data and Privacy:
+   - import preview
+   - deletion checklist
+   - privacy dashboard
+   - clear encrypted/shared/provider data explanations
+
 Implementation guidance:
 
 - Keep Health focused on user health data.
@@ -825,6 +1088,10 @@ Implementation guidance:
 - Reuse it under Admin only for technical status.
 - Use admin-only endpoints for detailed provider diagnostics.
 - Public health checks should return only coarse availability.
+- Prefer progressive disclosure for dense forms and advanced fields.
+- Every empty state should offer the next useful action.
+- Keep existing food logging, pantry, shopping, recipe, health, household, data, admin, security, and deployment functionality intact.
+- Do not add fasting, mood, water, reminders, or AI photo features in a way that slows down core food logging.
 - Update documentation after changes.
 
 Documentation updates required:
@@ -843,13 +1110,17 @@ Do not:
 - remove Docker support
 - remove Rust backend
 - remove current health functionality
+- remove current pantry, shopping, recipe, household, account data, import/export/delete, invitation, barcode, OCR, or admin functionality
+- expose diagnostics or roles to normal users while improving UX
 
 Priorities:
 1. Privacy
 2. Clean normal-user UI
-3. Admin observability
-4. Clear wording
-5. Maintainability
+3. Fast daily logging
+4. Pantry-aware recipes and shopping flow
+5. Clear health and goal progress
+6. Admin observability
+7. Maintainability
 ```
 
 ---

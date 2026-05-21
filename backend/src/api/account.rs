@@ -72,13 +72,21 @@ struct ImportIdMaps {
     get,
     path = "/api/account/export",
     tag = "account",
-    responses((status = 200, description = "Account data export"), (status = 401, body = ErrorResponse)),
+    responses((status = 200, description = "Account data export"), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn export_account(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<Value>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "account.export.user",
+        &auth.user.id.to_string(),
+        state.config.account_export_rate_limit_attempts,
+    )
+    .await?;
+
     let user_id = auth.user.id;
     let export = json!({
         "format": "pantrypulse.account_export.v1",

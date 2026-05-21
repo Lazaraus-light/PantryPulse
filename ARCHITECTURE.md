@@ -1,5 +1,7 @@
 # Architecture
 
+Related documentation: [README](README.md), [API](API.md), [Security](SECURITY.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Frontend features](frontend/src/features/README.md), [Android bridge](mobile/android-samsung-health-bridge/README.md), [iOS bridge](mobile/ios-apple-health-bridge/README.md).
+
 PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL database.
 
 ## Frontend
@@ -12,10 +14,11 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Diary screen for date-based food log history and meal deletion
 - Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, direct today logging, and manual entry
 - Goal editing
-- Health connection prompts, admin-only demo sync, and manual sample import
+- Health connection prompts, admin-only demo sync, manual sample import, and body metric trends
 - OCR/AI food-entry draft review with local browser OCR support
 - Household shared meals, recipes, challenges, and analytics
 - Settings-owned admin-only status/diagnostics, theme, profile, and data views
+- Settings-owned editable profile metrics for weight, height, and body fat percentage
 - Settings-owned user invitation creation and revocation
 - Settings-owned account export, account import, and password-confirmed account deletion
 - Settings-owned health device bridge token management
@@ -24,7 +27,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Settings-owned recipe creation/editing, reviewed external recipe import, pantry and goal-aware suggestions, pantry matching, recipe logging, and missing-ingredient shopping actions
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
-Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the existing goals API, so changing calories automatically scales protein, carb, and fat targets.
+Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the goals API, so changing calories automatically scales protein, carb, and fat targets. Goals also store activity level and weekly goal pace in the encrypted goal payload. The frontend can estimate maintenance calories from the authenticated user's encrypted profile metrics and offer calorie/macro suggestions without applying them until the user chooses to.
 
 Frontend code is now organized by app layer:
 
@@ -86,7 +89,7 @@ Core tables:
 - `auth_altcha_challenges`
 - `auth_rate_limits`
 
-Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
+Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. User profile metrics such as weight, height, and body fat percentage live in the encrypted user profile payload. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
 Registration creates the first active user as admin and all later users as members. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers.
 
@@ -115,9 +118,14 @@ Health providers are exposed through adapter descriptors:
 - `mock`: local sync provider for development and API validation
 - `health_connect`: Android bridge/import provider
 - `samsung_health`: Android Samsung Health bridge provider
+- `apple_health`: iOS HealthKit bridge provider
 - `garmin`: future OAuth provider slot
 
-Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect or Samsung Health from the web app. The Samsung Health bridge lives in `mobile/android-samsung-health-bridge/`, uses the local Samsung Health Data SDK AAR, requests phone-side read permissions, aggregates selected samples on-device, and uploads them through the encrypted health sample API. Users create scoped bridge tokens in `Settings > Devices`; the UI returns a QR code and copyable pairing payload containing the backend URL, provider ID, and one-time-visible bridge token. Those tokens can write health samples only for the selected provider.
+Manual health entries are first-class health samples. Users can log walks and workouts without a connected provider by saving workout minutes plus optional steps, calories burned, distance, activity type, and notes. Those samples use the same encrypted health sample API as bridge uploads. Weight and body fat health samples can update the encrypted user profile metrics only through an explicit user action; imported provider samples do not automatically change profile baselines. Health body trends query plaintext date buckets for the authenticated user's selected range, then decrypt matching samples in the backend and return daily latest weight/body-fat points plus period summaries.
+
+Native mobile stores require a trusted bridge or export flow. The backend does not assume direct access to Health Connect, Samsung Health, or Apple Health from the web app. The Samsung Health bridge lives in `mobile/android-samsung-health-bridge/`, uses the local Samsung Health Data SDK AAR, requests phone-side read permissions, aggregates selected samples on-device, and uploads them through the encrypted health sample API. The Apple Health bridge lives in `mobile/ios-apple-health-bridge/`, uses HealthKit, stores the scoped bridge token in Keychain, reads only selected sample groups, and uploads normalized samples through the same encrypted health sample API. Users create scoped bridge tokens in `Settings > Devices`; the UI returns a QR code and copyable pairing payload containing the backend URL, provider ID, and one-time-visible bridge token. Those tokens can write health samples only for the selected provider.
+
+Apple Health follows the same bridge pattern through a native iOS app using HealthKit. The iOS bridge needs the HealthKit capability, HealthKit privacy usage strings, user-granted read permissions through `HKHealthStore`, HealthKit queries for workouts and quantity samples, and scoped uploads to `/api/health/samples`. A direct browser integration is not planned because Apple Health data is exposed through native HealthKit APIs rather than the web frontend.
 
 ## OCR And AI
 
@@ -125,7 +133,7 @@ The Phase 3 implementation provides the review pipeline and draft storage. It in
 
 The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically. The same scanner/lookup behavior is available for today's meals, pantry inventory, and shopping list items.
 
-Abuse-prone operations use the shared `auth_rate_limits` table with HMAC blind-indexed bucket keys. Current throttled surfaces include registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
+Abuse-prone operations use the shared `auth_rate_limits` table with HMAC blind-indexed bucket keys. Current throttled surfaces include registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe provider calls, health sample uploads, health provider sync, and account export/import.
 
 ## Recipe Providers
 

@@ -27,6 +27,16 @@ pub struct UserDto {
     pub id: Uuid,
     pub email: String,
     pub display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight_kg: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_fat_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub birth_year: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sex_for_bmr: Option<String>,
     pub is_admin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
@@ -37,6 +47,11 @@ pub struct UserRecord {
     pub id: Uuid,
     pub email: String,
     pub display_name: String,
+    pub weight_kg: Option<f64>,
+    pub height_cm: Option<f64>,
+    pub body_fat_percent: Option<f64>,
+    pub birth_year: Option<i32>,
+    pub sex_for_bmr: Option<String>,
     pub password_hash: String,
     pub role: String,
     pub is_active: bool,
@@ -46,6 +61,16 @@ pub struct UserRecord {
 pub struct UserPrivateData {
     pub email: String,
     pub display_name: String,
+    #[serde(default)]
+    pub weight_kg: Option<f64>,
+    #[serde(default)]
+    pub height_cm: Option<f64>,
+    #[serde(default)]
+    pub body_fat_percent: Option<f64>,
+    #[serde(default)]
+    pub birth_year: Option<i32>,
+    #[serde(default)]
+    pub sex_for_bmr: Option<String>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -66,6 +91,11 @@ impl EncryptedUserRecord {
             id: self.id,
             email: private.email,
             display_name: private.display_name,
+            weight_kg: private.weight_kg,
+            height_cm: private.height_cm,
+            body_fat_percent: private.body_fat_percent,
+            birth_year: private.birth_year,
+            sex_for_bmr: private.sex_for_bmr,
             password_hash: self.password_hash,
             role: self.role,
             is_active: self.is_active,
@@ -80,6 +110,11 @@ impl From<UserRecord> for UserDto {
             id: value.id,
             email: value.email,
             display_name: value.display_name,
+            weight_kg: value.weight_kg,
+            height_cm: value.height_cm,
+            body_fat_percent: value.body_fat_percent,
+            birth_year: value.birth_year,
+            sex_for_bmr: value.sex_for_bmr,
             is_admin,
             role: is_admin.then_some(value.role),
         }
@@ -238,6 +273,11 @@ mod tests {
             id: Uuid::new_v4(),
             email: "user@example.com".to_string(),
             display_name: "Test User".to_string(),
+            weight_kg: None,
+            height_cm: None,
+            body_fat_percent: None,
+            birth_year: None,
+            sex_for_bmr: None,
             password_hash: "hash".to_string(),
             role: role.to_string(),
             is_active: true,

@@ -6,26 +6,32 @@ import type { Food } from "../../types";
 import {
   defaultMealAmountState,
   isMealAmountValid,
+  loggedAtForMealAmount,
+  mealAmountActionLabel,
   MealAmountControls,
   type MealAmountState,
   servingMultiplierForAmount
 } from "./MealAmountControls";
 
 export function QuickAddForm({
+  defaultLogDate,
   foods,
   selectedFoodId = "",
   token,
   onLogged,
   onError
 }: {
+  defaultLogDate: string;
   foods: Food[];
   selectedFoodId?: string;
   token: string;
-  onLogged: () => Promise<void>;
+  onLogged: (loggedDate?: string) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
   const [foodId, setFoodId] = useState(selectedFoodId);
-  const [amount, setAmount] = useState<MealAmountState>(defaultMealAmountState());
+  const [amount, setAmount] = useState<MealAmountState>(
+    defaultMealAmountState(null, { loggedDate: defaultLogDate })
+  );
   const [busy, setBusy] = useState(false);
   const selectedFood = foods.find((food) => food.id === foodId);
 
@@ -34,8 +40,8 @@ export function QuickAddForm({
   }, [selectedFoodId]);
 
   useEffect(() => {
-    setAmount(defaultMealAmountState(selectedFood));
-  }, [selectedFood?.id]);
+    setAmount(defaultMealAmountState(selectedFood, { loggedDate: defaultLogDate }));
+  }, [selectedFood?.id, defaultLogDate]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -47,9 +53,11 @@ export function QuickAddForm({
       await api.createMealLog(token, {
         food_id: foodId,
         meal_type: amount.mealType,
-        serving_multiplier: servingMultiplierForAmount(selectedFood, amount)
+        serving_multiplier: servingMultiplierForAmount(selectedFood, amount),
+        logged_at: loggedAtForMealAmount(amount),
+        pull_from_pantry: true
       });
-      await onLogged();
+      await onLogged(amount.loggedDate);
     } catch (error) {
       onError(error);
     } finally {
@@ -79,7 +87,7 @@ export function QuickAddForm({
         type="submit"
       >
         <Plus size={18} />
-        Add to today
+        {mealAmountActionLabel(amount)}
       </button>
     </form>
   );

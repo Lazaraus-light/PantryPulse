@@ -1,6 +1,52 @@
 # PantryPulse
 
-PantryPulse is a privacy-first, self-hostable food logging and health tracking web app. The current codebase starts Phase 1 of the blueprint with a React/Vite frontend, Rust/Axum backend, PostgreSQL storage, Docker Compose, OpenAPI JSON, first-account admin setup, food logging, macro goals, and admin settings foundations. Phase 2 health integration foundations are also present: provider descriptors, encrypted health samples, daily health summaries, manual sample import, mock sync, Android Samsung Health bridge scaffold, and scoped health bridge tokens with QR/payload pairing. Phase 3 adds encrypted OCR/AI food-entry drafts, explicit review-before-save confirmation, household creation, and household food sharing. Phase 4 adds encrypted household shared meals, recipes, challenges, and analytics. The updated frontend now uses Today/Health/+/Diary/Settings navigation, ALTCHA-protected registration, user invitation codes, calorie-percentage macro targets, a unified quick-add flow, persisted favorite foods, browser barcode scanning with direct today logging by portions or grams, pantry and shopping barcode scanning, local Tesseract OCR nutrition scanning, encrypted private/household shopping lists, pantry inventory, pantry-aware recipes, reviewed TheMealDB recipe import, pantry and goal-aware recipe suggestions, recipe nutrition editing, account data export/import/deletion, health device token management, admin-only status/diagnostics with provider details, and persistent light/dark/OLED/system themes.
+PantryPulse is a privacy-first, self-hostable food logging and health tracking app built with a React/Vite frontend, Rust/Axum backend, and PostgreSQL storage. The current app includes food logging, macro goals, pantry and shopping workflows, recipe suggestions, account portability, health sample tracking, Samsung Health and Apple Health bridge scaffolds, admin-only diagnostics, and application-level encryption at rest for user-owned payloads.
+
+## Table Of Contents
+
+- [Project Status](#project-status)
+- [Documentation](#documentation)
+- [Quick Start With Docker](#quick-start-with-docker)
+- [Services](#services)
+- [Local Development](#local-development)
+- [Verification](#verification)
+- [Repository Layout](#repository-layout)
+
+## Project Status
+
+The active build includes:
+
+- Today/Health/+/Diary/Settings navigation with quick-add food logging.
+- ALTCHA-protected registration, normal post-first-user signups, and optional invitation codes.
+- Meal copy/edit actions, barcode logging by portions or grams, local Tesseract OCR nutrition scanning, and per-user favorites.
+- Diary meal history, workout history, health sample history, and weight-goal trend charts.
+- Profile-managed weight, height, body fat, birth year, BMI/BMR estimates, and BMR-aware goal suggestions.
+- Calorie-percentage macro targets that scale from the calorie goal.
+- Private and household shopping lists, pantry inventory, recipes, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
+- Account export, import, and password-confirmed account deletion.
+- Health bridge token management for native Samsung Health and Apple Health bridge apps.
+- Admin-only provider status, runtime diagnostics, and technical status surfaces.
+- Persistent light, dark, OLED dark, and system themes.
+
+For implementation history and current verification notes, see [PROGRESS.md](PROGRESS.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Documentation
+
+Start here, then move into the document that matches the task:
+
+| Document | Use For |
+| --- | --- |
+| [API.md](API.md) | REST endpoint inventory, request behavior, auth requirements, and provider notes. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Frontend/backend structure, data model, encryption boundaries, provider architecture, and privacy defaults. |
+| [SECURITY.md](SECURITY.md) | Security model, encrypted-at-rest data classes, operator requirements, known gaps, and privacy guardrails. |
+| [DOCKER.md](DOCKER.md) | Docker Compose services, environment variables, build/run commands, and container TLS behavior. |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Production checklist, TLS/reverse proxy setup, Raspberry Pi notes, and database backup/restore. |
+| [PROGRESS.md](PROGRESS.md) | Current implementation status, completed phases, API/database changes, verification history, and known issues. |
+| [CHANGELOG.md](CHANGELOG.md) | User-facing and engineering change summary. |
+| [PantryPulse_Admin_Status_Role_Cleanup_Plan.md](PantryPulse_Admin_Status_Role_Cleanup_Plan.md) | Admin/status/privacy cleanup plan and future iteration backlog. |
+| [frontend/src/features/README.md](frontend/src/features/README.md) | Frontend feature ownership boundaries and module organization. |
+| [mobile/android-samsung-health-bridge/README.md](mobile/android-samsung-health-bridge/README.md) | Android Samsung Health bridge requirements, build flow, pairing, sync behavior, and local testing notes. |
+| [mobile/ios-apple-health-bridge/README.md](mobile/ios-apple-health-bridge/README.md) | iOS Apple HealthKit bridge requirements, build flow, pairing payload, upload mapping, and privacy notes. |
 
 ## Quick Start With Docker
 
@@ -24,7 +70,7 @@ PantryPulse is a privacy-first, self-hostable food logging and health tracking w
 
 4. Open `https://localhost:3443`.
 
-The first activated user becomes an admin. Later registrations are normal users. Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create optional invitation codes from Settings > Profile. Registration, login, challenge issuance, invitation validation, barcode lookup, OCR/AI draft creation, and account import are throttled by hashed server-side rate-limit buckets.
+The first active user becomes an admin. Later registrations are normal users. Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create optional invitation codes from Settings > Profile.
 
 Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest.
 
@@ -56,6 +102,10 @@ JWT_SECRET=dev-secret-change-me \
 cargo run
 ```
 
+See [DOCKER.md](DOCKER.md) for containerized development and [DEPLOYMENT.md](DEPLOYMENT.md) for production setup.
+
+## Verification
+
 Frontend verification commands:
 
 ```sh
@@ -66,11 +116,14 @@ npm run test:e2e
 npm run build
 ```
 
+Backend tests can run with local Rust/Cargo and PostgreSQL, or through Docker when using the project Compose network. Current known verification status is tracked in [PROGRESS.md](PROGRESS.md).
+
 ## Repository Layout
 
-- `backend/`: Rust Axum API and SQLx migrations
-- `frontend/`: React/Vite PWA frontend with feature-oriented `components/`, `pages/`, `layouts/`, `contexts/`, `routes/`, `hooks/`, `themes/`, and `features/` folders
-- `mobile/android-samsung-health-bridge/`: Android bridge app that reads Samsung Health SDK data and uploads selected samples through `/api/health/samples`
-- `docker-compose.yml`: self-hostable app stack
-- `.env.example`: runtime configuration template
-- `PantryPulse_Project_Blueprint.md`: source blueprint
+- `backend/`: Rust Axum API, domain modules, and SQLx migrations.
+- `frontend/`: React/Vite frontend with feature-oriented `components/`, `pages/`, `layouts/`, `contexts/`, `routes/`, `hooks`, `themes`, `utils`, and `features/` folders.
+- `mobile/android-samsung-health-bridge/`: Android bridge app that reads Samsung Health SDK data and uploads selected samples through `/api/health/samples`.
+- `mobile/ios-apple-health-bridge/`: SwiftUI iOS HealthKit bridge app for Apple Health sample upload through `/api/health/samples`.
+- `docker-compose.yml`: self-hostable app stack.
+- `.env.example`: runtime configuration template.
+- Root Markdown files: documentation linked in [Documentation](#documentation).

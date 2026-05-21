@@ -28,6 +28,7 @@ use crate::{
     },
     auth::AuthenticatedUser,
     error::{AppError, ErrorResponse},
+    rate_limit::enforce_rate_limit,
     state::AppState,
 };
 
@@ -371,14 +372,22 @@ pub async fn list_external_recipe_providers(
     path = "/api/recipes/external/search",
     tag = "recipes",
     params(ExternalRecipeSearchQuery),
-    responses((status = 200, body = [ExternalRecipeSummaryDto]), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    responses((status = 200, body = [ExternalRecipeSummaryDto]), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn search_external_recipes(
     State(state): State<AppState>,
-    _auth: AuthenticatedUser,
+    auth: AuthenticatedUser,
     Query(query): Query<ExternalRecipeSearchQuery>,
 ) -> Result<Json<Vec<ExternalRecipeSummaryDto>>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "recipes.external.search.user",
+        &auth.user.id.to_string(),
+        state.config.external_recipe_rate_limit_attempts,
+    )
+    .await?;
+
     ensure_external_recipes_enabled(&state)?;
     let provider = clean_provider(query.provider.as_deref())?;
     let q = clean_optional(query.q.as_deref());
@@ -398,14 +407,22 @@ pub async fn search_external_recipes(
     get,
     path = "/api/recipes/external/{provider}/{external_id}",
     tag = "recipes",
-    responses((status = 200, body = ExternalRecipeDetailDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)),
+    responses((status = 200, body = ExternalRecipeDetailDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn get_external_recipe(
     State(state): State<AppState>,
-    _auth: AuthenticatedUser,
+    auth: AuthenticatedUser,
     Path((provider, external_id)): Path<(String, String)>,
 ) -> Result<Json<ExternalRecipeDetailDto>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "recipes.external.detail.user",
+        &auth.user.id.to_string(),
+        state.config.external_recipe_rate_limit_attempts,
+    )
+    .await?;
+
     ensure_external_recipes_enabled(&state)?;
     let provider = clean_provider(Some(&provider))?;
     let detail = match provider.as_str() {
@@ -420,7 +437,7 @@ pub async fn get_external_recipe(
     path = "/api/recipes/external/{provider}/{external_id}/import",
     tag = "recipes",
     request_body = ImportExternalRecipeRequest,
-    responses((status = 200, body = ImportExternalRecipeResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse)),
+    responses((status = 200, body = ImportExternalRecipeResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
 )]
 pub async fn import_external_recipe(
@@ -429,6 +446,14 @@ pub async fn import_external_recipe(
     Path((provider, external_id)): Path<(String, String)>,
     Json(payload): Json<ImportExternalRecipeRequest>,
 ) -> Result<Json<ImportExternalRecipeResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "recipes.external.import.user",
+        &auth.user.id.to_string(),
+        state.config.external_recipe_rate_limit_attempts,
+    )
+    .await?;
+
     ensure_external_recipes_enabled(&state)?;
     let provider = clean_provider(Some(&provider))?;
     let external = match provider.as_str() {
@@ -1614,6 +1639,8 @@ mod tests {
             fiber_g: 30.0,
             step_goal: 8000,
             goal_type: "maintenance".to_string(),
+            activity_level: "moderate".to_string(),
+            goal_pace_kg_per_week: 0.0,
             updated_at: Utc::now(),
         }
     }

@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Copy, Database, Download, LogOut, MailPlus, Package, Palette, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, Copy, Database, Download, LogOut, MailPlus, Package, Palette, Save, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { ThemeSelector } from "../components/ThemeSelector";
@@ -11,8 +11,32 @@ import { RecipesView } from "../features/recipes/RecipesView";
 import { ShoppingListsView } from "../features/shopping/ShoppingListsView";
 import { api } from "../services/api";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthProvider, Household, Invitation, User } from "../types";
+import { confirmAction } from "../utils/confirm";
+import { estimateProfileMetrics } from "../utils/goalEstimates";
 
 type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "devices" | "admin" | "data";
+
+const settingsTabMeta: Record<SettingsTab, { icon: JSX.Element; label: string }> = {
+  profile: { icon: <UserCircle size={16} />, label: "Profile" },
+  goals: { icon: <Target size={16} />, label: "Goals" },
+  household: { icon: <Users size={16} />, label: "Household" },
+  pantry: { icon: <Package size={16} />, label: "Pantry" },
+  shopping: { icon: <ShoppingCart size={16} />, label: "Shopping" },
+  recipes: { icon: <BookOpen size={16} />, label: "Recipes" },
+  theme: { icon: <Palette size={16} />, label: "Theme" },
+  devices: { icon: <Smartphone size={16} />, label: "Devices" },
+  admin: { icon: <Settings size={16} />, label: "Admin" },
+  data: { icon: <Database size={16} />, label: "Data" }
+};
+
+const settingsGroups: Array<{ label: string; tabs: SettingsTab[] }> = [
+  { label: "Account", tabs: ["profile", "data", "theme"] },
+  { label: "Nutrition", tabs: ["goals"] },
+  { label: "Inventory", tabs: ["pantry", "shopping", "recipes"] },
+  { label: "Sharing", tabs: ["household"] },
+  { label: "Devices", tabs: ["devices"] },
+  { label: "Operations", tabs: ["admin"] }
+];
 
 export function SettingsPage({
   adminSettings,
@@ -31,6 +55,7 @@ export function SettingsPage({
   onError,
   onGoalSaved,
   onRefresh,
+  onUserSaved,
   onSignOut
 }: {
   adminSettings: AdminSettings | null;
@@ -49,9 +74,17 @@ export function SettingsPage({
   onError: (error: unknown) => void;
   onGoalSaved: (goal: Goal) => void;
   onRefresh: () => Promise<void>;
+  onUserSaved: (user: User) => void;
   onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<SettingsTab>("profile");
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [displayName, setDisplayName] = useState(user.display_name);
+  const [weightKg, setWeightKg] = useState(optionalNumberValue(user.weight_kg));
+  const [heightCm, setHeightCm] = useState(optionalNumberValue(user.height_cm));
+  const [bodyFatPercent, setBodyFatPercent] = useState(optionalNumberValue(user.body_fat_percent));
+  const [birthYear, setBirthYear] = useState(optionalNumberValue(user.birth_year));
+  const [sexForBmr, setSexForBmr] = useState(user.sex_for_bmr ?? "");
   const [exportBusy, setExportBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importSummary, setImportSummary] = useState("");
@@ -65,12 +98,43 @@ export function SettingsPage({
   const [inviteToken, setInviteToken] = useState("");
   const [inviteBusy, setInviteBusy] = useState(false);
   const isAdmin = user.is_admin;
+  const profileEstimate = estimateProfileMetrics(user);
+
+  useEffect(() => {
+    setDisplayName(user.display_name);
+    setWeightKg(optionalNumberValue(user.weight_kg));
+    setHeightCm(optionalNumberValue(user.height_cm));
+    setBodyFatPercent(optionalNumberValue(user.body_fat_percent));
+    setBirthYear(optionalNumberValue(user.birth_year));
+    setSexForBmr(user.sex_for_bmr ?? "");
+  }, [user.id, user.display_name, user.weight_kg, user.height_cm, user.body_fat_percent, user.birth_year, user.sex_for_bmr]);
 
   useEffect(() => {
     if (tab === "profile") {
       void loadInvitations();
     }
   }, [tab, token]);
+
+  async function saveProfile(event: FormEvent) {
+    event.preventDefault();
+    setProfileBusy(true);
+    try {
+      const updated = await api.updateProfile(token, {
+        display_name: displayName,
+        weight_kg: numberOrNull(weightKg),
+        height_cm: numberOrNull(heightCm),
+        body_fat_percent: numberOrNull(bodyFatPercent),
+        birth_year: integerOrNull(birthYear),
+        sex_for_bmr: sexForBmr || null
+      });
+      onUserSaved(updated);
+      await onChanged("Profile updated.");
+    } catch (error) {
+      onError(error);
+    } finally {
+      setProfileBusy(false);
+    }
+  }
 
   async function downloadAccountExport() {
     setExportBusy(true);
@@ -163,6 +227,9 @@ export function SettingsPage({
   }
 
   async function revokeInvitation(invitationId: string) {
+    if (!confirmAction("Revoke this invitation code?")) {
+      return;
+    }
     try {
       await api.revokeInvitation(token, invitationId);
       await loadInvitations();
@@ -187,49 +254,26 @@ export function SettingsPage({
           <h2>Settings</h2>
           <Settings size={20} />
         </div>
-        <div className="segmented settings-tabs">
-          <button className={tab === "profile" ? "active" : ""} onClick={() => setTab("profile")} type="button">
-            <UserCircle size={16} />
-            Profile
-          </button>
-          <button className={tab === "goals" ? "active" : ""} onClick={() => setTab("goals")} type="button">
-            <Target size={16} />
-            Goals
-          </button>
-          <button className={tab === "household" ? "active" : ""} onClick={() => setTab("household")} type="button">
-            <Users size={16} />
-            Household
-          </button>
-          <button className={tab === "pantry" ? "active" : ""} onClick={() => setTab("pantry")} type="button">
-            <Package size={16} />
-            Pantry
-          </button>
-          <button className={tab === "shopping" ? "active" : ""} onClick={() => setTab("shopping")} type="button">
-            <ShoppingCart size={16} />
-            Shopping
-          </button>
-          <button className={tab === "recipes" ? "active" : ""} onClick={() => setTab("recipes")} type="button">
-            <BookOpen size={16} />
-            Recipes
-          </button>
-          <button className={tab === "theme" ? "active" : ""} onClick={() => setTab("theme")} type="button">
-            <Palette size={16} />
-            Theme
-          </button>
-          <button className={tab === "devices" ? "active" : ""} onClick={() => setTab("devices")} type="button">
-            <Smartphone size={16} />
-            Devices
-          </button>
-          {isAdmin ? (
-            <button className={tab === "admin" ? "active" : ""} onClick={() => setTab("admin")} type="button">
-              <Settings size={16} />
-              Admin
-            </button>
-          ) : null}
-          <button className={tab === "data" ? "active" : ""} onClick={() => setTab("data")} type="button">
-            <Database size={16} />
-            Data
-          </button>
+        <div className="settings-tab-groups">
+          {settingsGroups.map((group) => {
+            const visibleTabs = group.tabs.filter((entry) => entry !== "admin" || isAdmin);
+            if (visibleTabs.length === 0) {
+              return null;
+            }
+            return (
+              <div className="settings-tab-group" key={group.label}>
+                <span>{group.label}</span>
+                <div className="segmented settings-tabs">
+                  {visibleTabs.map((entry) => (
+                    <button className={tab === entry ? "active" : ""} key={entry} onClick={() => setTab(entry)} type="button">
+                      {settingsTabMeta[entry].icon}
+                      {settingsTabMeta[entry].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -243,7 +287,49 @@ export function SettingsPage({
             <dl className="settings-list">
               <div><dt>Email</dt><dd>{user.email}</dd></div>
               <div><dt>Name</dt><dd>{user.display_name}</dd></div>
+              <div><dt>Weight</dt><dd>{formatProfileMetric(user.weight_kg, "kg")}</dd></div>
+              <div><dt>Height</dt><dd>{formatProfileMetric(user.height_cm, "cm")}</dd></div>
+              <div><dt>Body fat</dt><dd>{formatProfileMetric(user.body_fat_percent, "%")}</dd></div>
+              <div><dt>Birth year</dt><dd>{user.birth_year ?? "Not set"}</dd></div>
+              <div><dt>BMI</dt><dd>{formatBmi(profileEstimate.bmi, profileEstimate.bmiCategory)}</dd></div>
+              <div><dt>BMR</dt><dd>{formatBmr(profileEstimate.bmrCalories, profileEstimate.bmrBasis)}</dd></div>
             </dl>
+            <form className="form-grid" onSubmit={saveProfile}>
+              <div className="number-grid">
+                <label>
+                  Name
+                  <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} required />
+                </label>
+                <label>
+                  Weight (kg)
+                  <input value={weightKg} onChange={(event) => setWeightKg(event.target.value)} min="1" max="500" step="0.1" type="number" />
+                </label>
+                <label>
+                  Height (cm)
+                  <input value={heightCm} onChange={(event) => setHeightCm(event.target.value)} min="30" max="260" step="0.1" type="number" />
+                </label>
+                <label>
+                  Body fat (%)
+                  <input value={bodyFatPercent} onChange={(event) => setBodyFatPercent(event.target.value)} min="0" max="80" step="0.1" type="number" />
+                </label>
+                <label>
+                  Birth year
+                  <input value={birthYear} onChange={(event) => setBirthYear(event.target.value)} min="1900" max={new Date().getFullYear() - 13} step="1" type="number" />
+                </label>
+                <label>
+                  Sex for BMR formula
+                  <select value={sexForBmr} onChange={(event) => setSexForBmr(event.target.value)}>
+                    <option value="">Not set</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </select>
+                </label>
+              </div>
+              <button className="primary-button" disabled={profileBusy || !displayName.trim()} type="submit">
+                <Save size={18} />
+                Save profile
+              </button>
+            </form>
             <button className="secondary-button settings-action" onClick={onSignOut} type="button">
               <LogOut size={18} />
               Sign out
@@ -316,6 +402,7 @@ export function SettingsPage({
         <GoalsView
           goal={goal}
           token={token}
+          user={user}
           onSaved={onGoalSaved}
           onError={onError}
         />
@@ -453,4 +540,30 @@ export function SettingsPage({
       ) : null}
     </section>
   );
+}
+
+function optionalNumberValue(value?: number | null) {
+  return value == null ? "" : String(value);
+}
+
+function numberOrNull(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? Number(trimmed) : null;
+}
+
+function integerOrNull(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? Number.parseInt(trimmed, 10) : null;
+}
+
+function formatProfileMetric(value: number | null | undefined, unit: string) {
+  return value == null ? "Not set" : `${value} ${unit}`;
+}
+
+function formatBmi(value?: number, category?: string) {
+  return value == null ? "Not set" : `${value.toFixed(1)} (${category ?? "uncategorized"})`;
+}
+
+function formatBmr(value?: number, basis?: string) {
+  return value == null ? "Not set" : `${Math.round(value)} kcal/day (${basis ?? "estimated"})`;
 }

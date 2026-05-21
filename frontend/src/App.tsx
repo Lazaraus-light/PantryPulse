@@ -24,7 +24,7 @@ import type {
   HealthProvider,
   User
 } from "./types";
-import { messageFor, percent } from "./utils/format";
+import { loggedAtForDate, messageFor, percent, todayIso } from "./utils/format";
 
 const tokenKey = "pantrypulse.token";
 
@@ -32,6 +32,8 @@ export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(tokenKey) ?? "");
   const [user, setUser] = useState<User | null>(null);
   const [screen, setScreen] = useState<Screen>(() => screenFromHash());
+  const [diaryDate, setDiaryDate] = useState(todayIso());
+  const [addLogDate, setAddLogDate] = useState(todayIso());
   const [daily, setDaily] = useState<DailyMealsResponse>(emptyDaily);
   const [goal, setGoal] = useState<Goal>(defaultGoal);
   const [foods, setFoods] = useState<Food[]>([]);
@@ -161,9 +163,12 @@ export default function App() {
     setAdminProviderStatus([]);
   }
 
-  function navigate(screen: Screen) {
-    setScreen(screen);
-    const nextHash = `#/${screen}`;
+  function navigate(nextScreen: Screen) {
+    if (nextScreen === "add") {
+      setAddLogDate(screen === "diary" ? diaryDate : todayIso());
+    }
+    setScreen(nextScreen);
+    const nextHash = `#/${nextScreen}`;
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash;
     }
@@ -192,10 +197,25 @@ export default function App() {
       {screen === "today" ? (
         <TodayView
           daily={daily}
+          foods={foods}
           goal={goal}
           macroPercents={macroPercents}
+          onCopyMeal={async (meal) => {
+            await api.copyMealLog(token, meal.id, {
+              meal_type: meal.meal_type,
+              logged_at: loggedAtForDate(todayIso()),
+              pull_from_pantry: true
+            });
+            setNotice("Meal copied.");
+            await refreshAppData();
+          }}
           onDeleteMeal={async (mealId) => {
             await api.deleteMeal(token, mealId);
+            await refreshAppData();
+          }}
+          onUpdateMeal={async (meal, payload) => {
+            await api.updateMealLog(token, meal.id, payload);
+            setNotice("Meal updated.");
             await refreshAppData();
           }}
         />
@@ -204,13 +224,16 @@ export default function App() {
       {screen === "health" ? (
         <HealthView
           token={token}
+          goal={goal}
           healthDaily={healthDaily}
           isAdmin={user.is_admin}
           providers={healthProviders}
+          user={user}
           onChanged={async (message) => {
             setNotice(message);
             await refreshAppData();
           }}
+          onUserSaved={setUser}
           onError={(error) => setNotice(messageFor(error))}
         />
       ) : null}
@@ -218,14 +241,20 @@ export default function App() {
       {screen === "add" ? (
         <AddSheet
           aiStatus={aiStatus}
+          defaultLogDate={addLogDate}
           drafts={drafts}
           foods={foods}
           households={households}
           token={token}
-          onLogged={async () => {
+          onLogged={async (loggedDate) => {
             setNotice("Meal logged.");
             await refreshAppData();
-            navigate("today");
+            if (loggedDate && loggedDate !== todayIso()) {
+              setDiaryDate(loggedDate);
+              navigate("diary");
+            } else {
+              navigate("today");
+            }
           }}
           onChanged={async (message) => {
             setNotice(message);
@@ -237,8 +266,12 @@ export default function App() {
 
       {screen === "diary" ? (
         <DiaryPage
+          foods={foods}
           goal={goal}
+          selectedDate={diaryDate}
           token={token}
+          user={user}
+          onSelectedDateChange={setDiaryDate}
           onChanged={async (message) => {
             setNotice(message);
             await refreshAppData();
@@ -271,6 +304,7 @@ export default function App() {
             setNotice("Goals updated.");
           }}
           onRefresh={refreshAppData}
+          onUserSaved={setUser}
           onSignOut={signOut}
         />
       ) : null}

@@ -4,20 +4,24 @@ import { round } from "../../utils/format";
 
 export function RecentFoods({
   foods,
+  limit = 8,
+  emptyLabel = "No saved foods yet.",
   onPick,
   onToggleFavorite
 }: {
   foods: Food[];
+  limit?: number;
+  emptyLabel?: string;
   onPick: (foodId: string) => void;
   onToggleFavorite?: (food: Food) => void;
 }) {
   if (foods.length === 0) {
-    return <p className="empty-state">No saved foods yet.</p>;
+    return <p className="empty-state">{emptyLabel}</p>;
   }
 
   return (
     <div className="meal-list">
-      {foods.slice(0, 8).map((food) => (
+      {foods.slice(0, limit).map((food) => (
         <article className="meal-row" key={food.id}>
           <div>
             <strong>{food.name}</strong>

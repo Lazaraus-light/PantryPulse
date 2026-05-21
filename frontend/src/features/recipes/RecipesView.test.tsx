@@ -33,6 +33,10 @@ describe("RecipesView editing", () => {
     apiMock.shoppingLists.mockResolvedValue([]);
     apiMock.externalRecipeProviders.mockResolvedValue([{ id: "themealdb", name: "TheMealDB", enabled: true, status: "available" }]);
     apiMock.updateRecipe.mockResolvedValue(recipe({ calories_per_serving: 450 }));
+    apiMock.addMissingRecipeIngredientsToShoppingList.mockResolvedValue({
+      shopping_list: null,
+      added_items: [{ name: "Chicken", quantity: 250, quantity_unit: "g", food_id: null, available_quantity: null }]
+    });
     apiMock.importExternalRecipe.mockResolvedValue({ external: externalDetail(), recipe: recipe() });
   });
 
@@ -64,6 +68,31 @@ describe("RecipesView editing", () => {
     });
   });
 
+  it("shows per-serving calories and adds selected servings to shopping", async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    expect(await screen.findByText("about 400 kcal / serving")).toBeInTheDocument();
+    const recipeCard = screen.getByText("Test recipe").closest("article");
+    expect(recipeCard).not.toBeNull();
+    const servings = within(recipeCard as HTMLElement).getByLabelText("Servings");
+    await user.clear(servings);
+    await user.type(servings, "2");
+    await user.click(within(recipeCard as HTMLElement).getByRole("button", { name: /add to shopping/i }));
+
+    await waitFor(() => {
+      expect(apiMock.addMissingRecipeIngredientsToShoppingList).toHaveBeenCalledWith(
+        "token-1",
+        "recipe-1",
+        expect.objectContaining({
+          shopping_list_id: null,
+          serving_multiplier: 2
+        })
+      );
+    });
+  });
+
   it("imports external recipes with reviewed nutrition fields", async () => {
     const user = userEvent.setup();
     apiMock.searchExternalRecipes.mockResolvedValue([externalSummary()]);
@@ -71,6 +100,7 @@ describe("RecipesView editing", () => {
 
     renderView();
 
+    await user.click(screen.getByText("Import recipe"));
     await user.type(screen.getByLabelText("Search"), "teriyaki");
     await user.click(screen.getByRole("button", { name: /^search$/i }));
     await user.click(await screen.findByRole("button", { name: /teriyaki chicken/i }));

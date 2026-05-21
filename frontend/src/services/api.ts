@@ -24,6 +24,7 @@ import type {
   HouseholdRecipe,
   HouseholdSharedMeal,
   HealthBridgeToken,
+  HealthTrendsResponse,
   HealthProvider,
   HealthSample,
   Invitation,
@@ -111,6 +112,11 @@ export const api = {
       body: body(payload)
     }),
   me: (token: string) => request<User>("/auth/me", {}, token),
+  updateProfile: (token: string, payload: JsonBody) =>
+    request<User>("/auth/me", {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
   exportAccount: (token: string) => request<unknown>("/account/export", {}, token),
   importAccount: (token: string, payload: JsonBody) =>
     request<AccountImportResponse>("/account/import", {
@@ -122,8 +128,17 @@ export const api = {
       method: "DELETE",
       body: body(payload)
     }, token),
-  listFoods: (token: string, q = "") =>
-    request<Food[]>(`/foods?q=${encodeURIComponent(q)}`, {}, token),
+  listFoods: (token: string, q = "", limit?: number) => {
+    const params = new URLSearchParams();
+    if (q) {
+      params.set("q", q);
+    }
+    if (limit) {
+      params.set("limit", String(limit));
+    }
+    const suffix = params.toString();
+    return request<Food[]>(`/foods${suffix ? `?${suffix}` : ""}`, {}, token);
+  },
   findFoodByBarcode: (token: string, barcode: string) =>
     request<Food>(`/foods/barcode/${encodeURIComponent(barcode)}`, {}, token),
   lookupBarcode: (token: string, barcode: string) =>
@@ -152,6 +167,16 @@ export const api = {
       method: "POST",
       body: body(payload)
     }, token),
+  updateMealLog: (token: string, mealId: string, payload: JsonBody) =>
+    request<MealLog>(`/meals/${mealId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  copyMealLog: (token: string, mealId: string, payload: JsonBody) =>
+    request<MealLog>(`/meals/${mealId}/copy`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
   dailyMeals: (token: string, date?: string) =>
     request<DailyMealsResponse>(
       `/meals/daily${date ? `?date=${encodeURIComponent(date)}` : ""}`,
@@ -171,6 +196,12 @@ export const api = {
   dailyHealth: (token: string, date?: string) =>
     request<DailyHealthResponse>(
       `/health/daily${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+      {},
+      token
+    ),
+  healthTrends: (token: string, days = 30) =>
+    request<HealthTrendsResponse>(
+      `/health/trends?days=${encodeURIComponent(String(days))}`,
       {},
       token
     ),

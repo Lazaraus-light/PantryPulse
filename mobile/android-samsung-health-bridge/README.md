@@ -1,5 +1,7 @@
 # PantryPulse Samsung Health Bridge
 
+Related documentation: [Project README](../../README.md), [API](../../API.md), [Architecture](../../ARCHITECTURE.md), [Security](../../SECURITY.md), [Deployment](../../DEPLOYMENT.md).
+
 This Android bridge reads Samsung Health data on the user's phone and uploads daily health samples to PantryPulse through the existing encrypted backend API.
 
 ## Requirements

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
 import type { Food, FoodDraftPayload, Household, ShoppingList, ShoppingListItem } from "../../types";
+import { confirmAction } from "../../utils/confirm";
 import { FoodBarcodePicker } from "../add/FoodBarcodePicker";
 
 type ListDraft = {
@@ -50,11 +51,14 @@ export function ShoppingListsView({
   const [itemDraft, setItemDraft] = useState<ItemDraft>(emptyItemDraft);
   const [loading, setLoading] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [showChecked, setShowChecked] = useState(true);
 
   const selectedList = useMemo(
     () => lists.find((list) => list.id === selectedId) ?? lists[0],
     [lists, selectedId]
   );
+  const checkedItems = selectedList?.items.filter((item) => item.checked) ?? [];
+  const visibleItems = selectedList?.items.filter((item) => showChecked || !item.checked) ?? [];
 
   useEffect(() => {
     void loadLists();
@@ -90,6 +94,9 @@ export function ShoppingListsView({
   }
 
   async function deleteList(listId: string) {
+    if (!confirmAction("Delete this shopping list and its items?")) {
+      return;
+    }
     try {
       await api.deleteShoppingList(token, listId);
       const nextLists = lists.filter((list) => list.id !== listId);
@@ -157,6 +164,9 @@ export function ShoppingListsView({
     if (!selectedList) {
       return;
     }
+    if (!confirmAction("Remove this shopping item?")) {
+      return;
+    }
     try {
       replaceList(await api.deleteShoppingListItem(token, selectedList.id, itemId));
       await onChanged("Shopping item removed.");
@@ -172,6 +182,46 @@ export function ShoppingListsView({
     try {
       replaceList(await api.moveShoppingListItemToPantry(token, selectedList.id, item.id, {}));
       await onChanged("Shopping item moved to pantry.");
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  async function moveCheckedToPantry() {
+    if (!selectedList) {
+      return;
+    }
+    const movableItems = selectedList.items.filter((item) => item.checked && !item.pantry_item_id);
+    if (movableItems.length === 0) {
+      await onChanged("No checked items need pantry updates.");
+      return;
+    }
+    try {
+      let updatedList = selectedList;
+      for (const item of movableItems) {
+        updatedList = await api.moveShoppingListItemToPantry(token, updatedList.id, item.id, {});
+      }
+      replaceList(updatedList);
+      await onChanged(`${movableItems.length} checked items moved to pantry.`);
+    } catch (error) {
+      onError(error);
+    }
+  }
+
+  async function clearCheckedItems() {
+    if (!selectedList || checkedItems.length === 0) {
+      return;
+    }
+    if (!confirmAction(`Remove ${checkedItems.length} checked shopping items?`)) {
+      return;
+    }
+    try {
+      let updatedList = selectedList;
+      for (const item of checkedItems) {
+        updatedList = await api.deleteShoppingListItem(token, updatedList.id, item.id);
+      }
+      replaceList(updatedList);
+      await onChanged("Checked shopping items cleared.");
     } catch (error) {
       onError(error);
     }
@@ -258,6 +308,31 @@ export function ShoppingListsView({
                 <ScanBarcode size={16} />
                 Scan
               </button>
+              <button
+                className="secondary-button compact-button"
+                disabled={checkedItems.length === 0}
+                onClick={() => void moveCheckedToPantry()}
+                type="button"
+              >
+                <Package size={15} />
+                Pantry checked
+              </button>
+              <button
+                className="secondary-button compact-button"
+                disabled={checkedItems.length === 0}
+                onClick={() => setShowChecked((current) => !current)}
+                type="button"
+              >
+                {showChecked ? "Hide checked" : "Show checked"}
+              </button>
+              <button
+                className="secondary-button compact-button"
+                disabled={checkedItems.length === 0}
+                onClick={() => void clearCheckedItems()}
+                type="button"
+              >
+                Clear checked
+              </button>
               <button className="icon-button danger" onClick={() => void deleteList(selectedList.id)} type="button" aria-label="Delete shopping list">
                 <Trash2 size={17} />
               </button>
@@ -318,13 +393,16 @@ export function ShoppingListsView({
           <div className="shopping-items">
             {selectedList.items.length === 0 ? (
               <p className="empty-state">No items on this list.</p>
+            ) : visibleItems.length === 0 ? (
+              <p className="empty-state">{checkedItems.length} checked items hidden.</p>
             ) : (
-              selectedList.items.map((item) => (
+              visibleItems.map((item) => (
                 <ShoppingListItemRow
                   item={item}
                   key={item.id}
                   onDelete={() => void deleteItem(item.id)}
                   onMoveToPantry={() => void moveItemToPantry(item)}
+                  onQuickAdd={() => void updateItem(item, { quantity: (item.quantity ?? 0) + 1, quantity_unit: item.quantity_unit || null })}
                   onToggle={() => void updateItem(item, { checked: !item.checked })}
                   onUpdate={(payload) => void updateItem(item, payload)}
                 />
@@ -341,12 +419,14 @@ function ShoppingListItemRow({
   item,
   onDelete,
   onMoveToPantry,
+  onQuickAdd,
   onToggle,
   onUpdate
 }: {
   item: ShoppingListItem;
   onDelete: () => void;
   onMoveToPantry: () => void;
+  onQuickAdd: () => void;
   onToggle: () => void;
   onUpdate: (payload: Record<string, unknown>) => void;
 }) {
@@ -369,6 +449,13 @@ function ShoppingListItemRow({
       </div>
       <input type="number" min={0} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} aria-label={`${item.name} quantity`} />
       <input value={quantityUnit} onChange={(event) => setQuantityUnit(event.target.value)} aria-label={`${item.name} unit`} />
+      <button
+        className="secondary-button compact-button"
+        onClick={onQuickAdd}
+        type="button"
+      >
+        +1
+      </button>
       <button
         className="secondary-button compact-button"
         onClick={() => onUpdate({ quantity, quantity_unit: quantityUnit || null })}

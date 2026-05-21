@@ -233,6 +233,12 @@ pub async fn provider_status(
                     .to_string(),
             );
         }
+        if provider.id == "apple_health" {
+            notes.push(
+                "iOS bridge scaffold is available under mobile/ios-apple-health-bridge."
+                    .to_string(),
+            );
+        }
         if provider.id == "mock" {
             notes.push("Local validation provider; no external network access is used.".to_string());
         }
@@ -370,6 +376,11 @@ mod tests {
                 id: Uuid::new_v4(),
                 email: "member@example.com".to_string(),
                 display_name: "Member".to_string(),
+                weight_kg: None,
+                height_cm: None,
+                body_fat_percent: None,
+                birth_year: None,
+                sex_for_bmr: None,
                 is_admin: false,
                 role: None,
             },
@@ -391,6 +402,11 @@ mod tests {
                 id: Uuid::new_v4(),
                 email: "admin@example.com".to_string(),
                 display_name: "Admin".to_string(),
+                weight_kg: None,
+                height_cm: None,
+                body_fat_percent: None,
+                birth_year: None,
+                sex_for_bmr: None,
                 is_admin: true,
                 role: Some("admin".to_string()),
             },
@@ -411,6 +427,7 @@ mod tests {
         assert!(provider_ids.contains(&"ocr"));
         assert!(provider_ids.contains(&"ai_provider"));
         assert!(provider_ids.contains(&"mock"));
+        assert!(provider_ids.contains(&"apple_health"));
         assert!(provider_ids.contains(&"garmin"));
     }
 
@@ -441,6 +458,10 @@ mod tests {
             barcode_lookup_rate_limit_attempts: 120,
             ocr_draft_rate_limit_attempts: 30,
             ai_draft_rate_limit_attempts: 20,
+            external_recipe_rate_limit_attempts: 60,
+            health_sample_rate_limit_attempts: 120,
+            health_sync_rate_limit_attempts: 20,
+            account_export_rate_limit_attempts: 10,
             account_import_rate_limit_attempts: 5,
             run_migrations: false,
             registration_mode: "first_user_then_invite".to_string(),
@@ -449,6 +470,7 @@ mod tests {
                 federation_enabled: false,
                 health_connect_enabled: true,
                 samsung_health_enabled: true,
+                apple_health_enabled: true,
                 garmin_enabled: false,
                 ocr_enabled: true,
                 ai_assist_enabled: false,

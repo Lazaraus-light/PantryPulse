@@ -221,6 +221,23 @@ pub fn provider_descriptors(config: &Config) -> Vec<HealthProviderDescriptor> {
             privacy_note: "Requires the Android Samsung Health bridge; selected samples are uploaded only after user permission.",
         },
         HealthProviderDescriptor {
+            id: "apple_health",
+            display_name: "Apple Health",
+            enabled: config.features.apple_health_enabled,
+            configured: false,
+            connection_mode: "ios_bridge",
+            supports_sync: false,
+            capabilities: vec![
+                "steps",
+                "workout_minutes",
+                "weight",
+                "calories_burned",
+                "sleep_minutes",
+                "body_fat_percent",
+            ],
+            privacy_note: "Requires the native iOS HealthKit bridge; selected samples are uploaded only after user permission.",
+        },
+        HealthProviderDescriptor {
             id: "garmin",
             display_name: "Garmin",
             enabled: config.features.garmin_enabled,
@@ -250,6 +267,11 @@ pub fn provider_by_id(config: &Config, provider_id: &str) -> Option<Box<dyn Heal
         "samsung_health" => provider_descriptors(config)
             .into_iter()
             .find(|provider| provider.id == "samsung_health")
+            .map(BridgeOnlyProvider::new)
+            .map(|provider| Box::new(provider) as Box<dyn HealthProvider>),
+        "apple_health" => provider_descriptors(config)
+            .into_iter()
+            .find(|provider| provider.id == "apple_health")
             .map(BridgeOnlyProvider::new)
             .map(|provider| Box::new(provider) as Box<dyn HealthProvider>),
         "garmin" => provider_descriptors(config)

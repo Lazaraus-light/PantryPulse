@@ -3,6 +3,7 @@ import { Copy, Plus, Smartphone, Trash2 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api } from "../../services/api";
 import type { HealthBridgeToken, HealthProvider } from "../../types";
+import { confirmAction } from "../../utils/confirm";
 
 const PAIRING_PAYLOAD_TYPE = "pantrypulse.health_bridge.v1";
 
@@ -57,6 +58,10 @@ function createQrMatrix(payload: string): QrMatrix {
   return { width, height, cells };
 }
 
+function defaultLabelForProvider(provider?: HealthProvider) {
+  return provider ? `${provider.display_name} phone` : "Health bridge phone";
+}
+
 export function HealthBridgeTokensView({
   healthProviders,
   token,
@@ -75,6 +80,7 @@ export function HealthBridgeTokensView({
   const [tokens, setTokens] = useState<HealthBridgeToken[]>([]);
   const [providerId, setProviderId] = useState("samsung_health");
   const [label, setLabel] = useState("Samsung Health phone");
+  const [labelTouched, setLabelTouched] = useState(false);
   const [bridgeBaseUrl, setBridgeBaseUrl] = useState(defaultBridgeBaseUrl);
   const [expiresInDays, setExpiresInDays] = useState(180);
   const [createdPairing, setCreatedPairing] = useState<CreatedBridgePairing | null>(null);
@@ -86,9 +92,13 @@ export function HealthBridgeTokensView({
 
   useEffect(() => {
     if (bridgeProviders.length > 0 && !bridgeProviders.some((provider) => provider.id === providerId)) {
-      setProviderId(bridgeProviders[0].id);
+      const nextProvider = bridgeProviders[0];
+      setProviderId(nextProvider.id);
+      if (!labelTouched) {
+        setLabel(defaultLabelForProvider(nextProvider));
+      }
     }
-  }, [bridgeProviders, providerId]);
+  }, [bridgeProviders, labelTouched, providerId]);
 
   useEffect(() => {
     void loadTokens();
@@ -129,6 +139,9 @@ export function HealthBridgeTokensView({
   }
 
   async function revokeToken(tokenId: string) {
+    if (!confirmAction("Revoke this health bridge token?")) {
+      return;
+    }
     try {
       await api.revokeHealthBridgeToken(token, tokenId);
       setTokens((current) =>
@@ -160,7 +173,17 @@ export function HealthBridgeTokensView({
       <form className="form-grid" onSubmit={createToken}>
         <label>
           Provider
-          <select value={providerId} onChange={(event) => setProviderId(event.target.value)}>
+          <select
+            value={providerId}
+            onChange={(event) => {
+              const nextProviderId = event.target.value;
+              const nextProvider = bridgeProviders.find((provider) => provider.id === nextProviderId);
+              setProviderId(nextProviderId);
+              if (!labelTouched) {
+                setLabel(defaultLabelForProvider(nextProvider));
+              }
+            }}
+          >
             {bridgeProviders.map((provider) => (
               <option key={provider.id} value={provider.id}>
                 {provider.display_name}
@@ -170,7 +193,14 @@ export function HealthBridgeTokensView({
         </label>
         <label>
           Label
-          <input value={label} onChange={(event) => setLabel(event.target.value)} required />
+          <input
+            value={label}
+            onChange={(event) => {
+              setLabelTouched(true);
+              setLabel(event.target.value);
+            }}
+            required
+          />
         </label>
         <label>
           Backend URL

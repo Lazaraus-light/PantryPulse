@@ -1,5 +1,7 @@
 # API
 
+Related documentation: [README](README.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
+
 The API is REST-first and mounted under `/api/*`. OpenAPI JSON is available at `/api/docs/openapi.json`.
 
 ## Authentication
@@ -22,6 +24,10 @@ Returns a JWT and user profile. Login attempts are rate-limited by server-side b
 
 Returns the authenticated user. Responses include `is_admin`; the raw role string is omitted for non-admin users.
 
+### `PATCH /api/auth/me`
+
+Updates the authenticated user's encrypted profile. The request accepts `display_name`, optional `weight_kg`, optional `height_cm`, optional `body_fat_percent`, optional `birth_year`, and optional `sex_for_bmr`; blank metric fields can be sent as `null`. Profile metrics power the in-app BMI calculator and BMR-based goal suggestions.
+
 ### Invitations
 
 - `GET /api/auth/invitations`
@@ -36,7 +42,7 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 - `POST /api/account/import`
 - `DELETE /api/account`
 
-`GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included.
+`GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included. Account export is rate-limited per authenticated user.
 
 `POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user.
 
@@ -48,13 +54,14 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 - `GET /api/health/ready`
 - `GET /api/health/providers`
 - `GET /api/health/daily?date=YYYY-MM-DD`
+- `GET /api/health/trends?days=7|30|90`
 - `POST /api/health/samples`
 - `GET /api/health/bridge-tokens`
 - `POST /api/health/bridge-tokens`
 - `DELETE /api/health/bridge-tokens/{token_id}`
 - `POST /api/health/sync`
 
-Health samples are encrypted before storage. Daily health queries use a plaintext date bucket, then decrypt matching samples in the backend.
+Health samples are encrypted before storage. Daily health queries use a plaintext date bucket, then decrypt matching samples in the backend. Weight and body fat samples can be used by the frontend to call `PATCH /api/auth/me` and update profile metrics, but only after explicit user action.
 
 Supported sample kinds:
 
@@ -65,7 +72,7 @@ Supported sample kinds:
 - `sleep_minutes`
 - `body_fat_percent`
 
-Direct backend sync is currently available for the `mock` provider. Health Connect and Samsung Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. `POST /api/health/bridge-tokens` creates a scoped provider token that can only write health samples; the raw token is returned only in that creation response. The frontend packages that token with the backend URL and provider ID as a QR/copy pairing payload for native bridges. The Samsung Health Android bridge posts selected samples to `POST /api/health/samples` with `provider_id: samsung_health`; the backend stores those samples encrypted and marks the user's Samsung Health connection as connected after a successful insert. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
+Direct backend sync is currently available for the `mock` provider. Health Connect, Samsung Health, and Apple Health are represented as bridge/import providers because browser-based web apps cannot directly read those native stores. `POST /api/health/bridge-tokens` creates a scoped provider token that can only write health samples; the raw token is returned only in that creation response. The frontend packages that token with the backend URL and provider ID as a QR/copy pairing payload for native bridges. The Samsung Health Android bridge posts selected samples to `POST /api/health/samples` with `provider_id: samsung_health`; the Apple Health iOS bridge uses the same endpoint with `provider_id: apple_health`. The backend stores those samples encrypted and marks the user's provider connection as connected after a successful insert. Health sample uploads and provider sync are rate-limited per user. Garmin has an adapter slot, but OAuth/token storage is not enabled yet.
 
 ## Foods
 
@@ -86,9 +93,11 @@ Favorites are stored per user in `food_favorites`, so a user can pin their own f
 
 - `GET /api/meals/daily?date=YYYY-MM-DD`
 - `POST /api/meals`
+- `PATCH /api/meals/{meal_log_id}`
+- `POST /api/meals/{meal_log_id}/copy`
 - `DELETE /api/meals/{meal_log_id}`
 
-Meal logs snapshot macro values at logging time so later food edits do not rewrite history. Food meal logging pulls matching food quantities from active pantry inventory by default when a matching pantry item exists.
+Meal logs snapshot macro values at logging time so later food edits do not rewrite history. Food meal logging pulls matching food quantities from active pantry inventory by default when a matching pantry item exists. Meal updates can change meal type, logged time/date, and serving multiplier without a second pantry pull unless `pull_from_pantry` is explicitly true. Copying a food-backed meal repeats the log for the requested time/date and pulls pantry quantities by default.
 
 ## Shopping Lists
 
@@ -129,6 +138,8 @@ Pantry item names, quantities, units, storage locations, low-stock thresholds, a
 - `GET /api/recipes/external/{provider}/{external_id}`
 - `POST /api/recipes/external/{provider}/{external_id}/import`
 
+External recipe search, detail, and import calls are rate-limited per authenticated user.
+
 Recipe names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions are encrypted before storage. Recipes can be private or household-visible. Recipe list responses include pantry availability for each ingredient and flag recipes where every ingredient is currently covered by pantry inventory. Recipe suggestions score accessible recipes against current pantry coverage and the user's active calorie/macro goal, then return a suggested serving size and missing ingredients for that serving. Logging a recipe creates a meal log and pulls scaled ingredient quantities from pantry inventory by default. The missing-ingredient endpoint adds pantry gaps to an existing shopping list or creates a recipe shopping list when no list is supplied.
 
 External recipe provider results are transient and are not stored until the import endpoint is called. The current provider is TheMealDB, using its V1 search, filter, and lookup endpoints. Imported external recipes are saved as encrypted PantryPulse recipes. The import endpoint accepts reviewed servings, calories, macros, ingredients, and instructions so external recipes can be corrected before saving.
@@ -138,7 +149,7 @@ External recipe provider results are transient and are not stored until the impo
 - `GET /api/goals/current`
 - `PUT /api/goals/current`
 
-The API currently stores macro targets as grams. The frontend presents protein, carbs, and fat as calorie percentages and converts them to grams when saving so targets scale with `target_calories`.
+The API stores macro targets as grams and also persists activity level plus weekly goal pace inside the encrypted goal payload. The frontend presents protein, carbs, and fat as calorie percentages and converts them to grams when saving so targets scale with `target_calories`. It can use the authenticated user's encrypted profile metrics to estimate maintenance calories and suggest calorie/macro targets, but saving suggested values still requires an explicit `PUT /api/goals/current`.
 
 ## Admin
 
