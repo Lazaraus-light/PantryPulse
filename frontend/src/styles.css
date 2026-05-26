@@ -624,9 +624,206 @@ textarea {
   font-size: 18px;
 }
 
+.admin-action-list,
+.admin-check-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-action-item,
+.admin-check-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.admin-action-item svg,
+.admin-check-item svg {
+  color: var(--muted);
+}
+
+.admin-action-item.critical svg,
+.admin-action-item.warn svg {
+  color: var(--warn-text);
+}
+
+.admin-action-item.info svg,
+.admin-check-item svg {
+  color: var(--primary-accent);
+}
+
+.admin-action-item div,
+.admin-check-item div {
+  display: grid;
+  gap: 3px;
+}
+
+.admin-action-item span,
+.admin-check-item span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.admin-stat-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-stat-list div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.admin-stat-list span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.admin-stat-list strong {
+  font-size: 22px;
+}
+
 .settings-action {
   width: 100%;
   margin-top: 16px;
+}
+
+.setup-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.setup-progress {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--soft);
+}
+
+.setup-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.setup-list {
+  display: grid;
+  gap: 10px;
+}
+
+.setup-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.setup-item:first-child {
+  border-top: 0;
+}
+
+.setup-icon {
+  color: var(--muted);
+}
+
+.setup-item.done .setup-icon {
+  color: var(--good-text);
+}
+
+.setup-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.setup-copy div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.setup-copy span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.setup-item .secondary-button {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.today-actions-panel {
+  display: grid;
+  gap: 10px;
+}
+
+.today-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.today-action-grid button {
+  min-width: 0;
+}
+
+.today-plan-panel,
+.today-leftovers-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.today-plan-list {
+  display: grid;
+  gap: 8px;
+}
+
+.today-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.today-plan-row div {
+  display: grid;
+  gap: 3px;
+}
+
+.today-plan-row span,
+.today-plan-row small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.today-empty-action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .checkbox-row {
@@ -1105,11 +1302,36 @@ textarea {
   }
 
   .admin-summary-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+
+  .admin-stat-list {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .provider-filter-row {
     grid-template-columns: minmax(0, 1fr) 220px;
+  }
+
+  .setup-item {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .setup-item .secondary-button {
+    grid-column: auto;
+  }
+
+  .today-action-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .today-log-again-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .today-plan-row {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 
@@ -1383,6 +1605,112 @@ textarea {
   min-width: 0;
 }
 
+.diary-progress-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.diary-progress-panel .section-heading {
+  margin-bottom: 0;
+}
+
+.diary-progress-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.diary-progress-card {
+  display: grid;
+  gap: 6px;
+  min-height: 126px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.diary-progress-card span,
+.diary-progress-card small,
+.diary-goal-story span,
+.diary-goal-story small,
+.diary-range-day small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.diary-progress-card strong {
+  font-size: 20px;
+}
+
+.progress-track {
+  overflow: hidden;
+  height: 8px;
+  align-self: end;
+  border-radius: 999px;
+  background: var(--ring-track);
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary-accent);
+}
+
+.diary-goal-story {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.diary-goal-story div {
+  display: grid;
+  gap: 3px;
+}
+
+.diary-goal-story strong {
+  font-size: 16px;
+}
+
+.diary-range-bars {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(18px, 1fr);
+  gap: 6px;
+  min-height: 116px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.diary-range-day {
+  display: grid;
+  grid-template-rows: minmax(68px, 1fr) auto;
+  gap: 7px;
+  align-items: end;
+  justify-items: center;
+  min-width: 24px;
+}
+
+.diary-range-day span {
+  width: 100%;
+  max-width: 28px;
+  border-radius: 7px 7px 3px 3px;
+  background: var(--primary-accent);
+}
+
+.diary-range-day small {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  white-space: nowrap;
+}
+
 .diary-groups {
   display: grid;
   gap: 18px;
@@ -1523,7 +1851,27 @@ textarea {
 
 .pantry-items {
   display: grid;
-  gap: 10px;
+  gap: 16px;
+}
+
+.pantry-group {
+  display: grid;
+  gap: 8px;
+}
+
+.pantry-group-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.pantry-group-heading span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .pantry-item {
@@ -1536,6 +1884,10 @@ textarea {
 }
 
 .pantry-item:first-child {
+  border-top: 0;
+}
+
+.pantry-group .pantry-item:first-of-type {
   border-top: 0;
 }
 
@@ -1563,6 +1915,26 @@ textarea {
   justify-content: start;
 }
 
+.pantry-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.pantry-status-row .status-pill {
+  display: inline-flex;
+  color: var(--status-text);
+}
+
+.pantry-status-row .status-pill.good {
+  color: var(--good-text);
+}
+
+.pantry-status-row .status-pill.warn {
+  color: var(--warn-text);
+}
+
 .recipe-ingredient-list,
 .recipe-grid,
 .recipe-suggestion-grid,
@@ -1570,6 +1942,197 @@ textarea {
 .external-recipe-results {
   display: grid;
   gap: 10px;
+}
+
+.meal-planner-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.meal-planner-panel .section-heading {
+  margin-bottom: 0;
+}
+
+.planner-toolbar,
+.planner-summary,
+.planner-shopping-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.planner-toolbar {
+  justify-content: space-between;
+}
+
+.planner-toolbar strong {
+  font-size: 15px;
+}
+
+.planner-create-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.planner-week-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.planner-day {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.planner-day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.planner-day-heading span,
+.planned-meal-row span,
+.planned-meal-row small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.planner-meal-list {
+  display: grid;
+  gap: 8px;
+}
+
+.planned-meal-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.planned-meal-row.logged {
+  opacity: 0.72;
+}
+
+.planned-meal-details {
+  display: grid;
+  gap: 3px;
+}
+
+.planned-meal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.planned-meal-actions .secondary-button {
+  flex: 1 1 84px;
+}
+
+.planned-meal-actions .icon-button {
+  flex: 0 0 36px;
+}
+
+.planned-meal-edit-row {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  align-items: end;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.planner-shopping-row {
+  justify-content: flex-end;
+}
+
+.planner-shopping-row label {
+  min-width: min(100%, 260px);
+}
+
+.leftovers-panel {
+  gap: 14px;
+}
+
+.leftover-prompt-panel {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.leftover-prompt-row {
+  display: grid;
+  gap: 10px;
+  align-items: end;
+}
+
+.leftover-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.leftover-list {
+  display: grid;
+  gap: 14px;
+}
+
+.leftover-storage-group {
+  display: grid;
+  gap: 8px;
+}
+
+.leftover-storage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.leftover-storage-heading span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.leftover-row {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.leftover-details {
+  display: grid;
+  gap: 3px;
+}
+
+.leftover-details span,
+.leftover-details small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.leftover-actions {
+  display: grid;
+  gap: 8px;
 }
 
 .recipe-filter-row {
@@ -1809,6 +2372,10 @@ button:disabled {
     align-items: center;
   }
 
+  .diary-progress-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .shopping-layout {
     grid-template-columns: minmax(180px, 0.65fr) minmax(0, 1fr);
     align-items: start;
@@ -1838,6 +2405,37 @@ button:disabled {
 
   .recipe-ingredient-row {
     grid-template-columns: minmax(150px, 1fr) minmax(160px, 1fr) 88px 88px 40px;
+  }
+
+  .planner-create-row {
+    grid-template-columns: minmax(128px, 0.8fr) minmax(120px, 0.7fr) minmax(110px, 0.6fr) minmax(180px, 1.4fr) 92px 72px minmax(140px, 1fr) auto;
+  }
+
+  .planner-week-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .planned-meal-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .planned-meal-edit-row {
+    grid-template-columns: minmax(128px, 0.8fr) minmax(110px, 0.7fr) 92px minmax(140px, 1fr) auto auto;
+  }
+
+  .leftover-row {
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 0.8fr);
+    align-items: end;
+  }
+
+  .leftover-prompt-row {
+    grid-template-columns: 120px 140px 150px minmax(180px, 1fr) auto auto;
+  }
+
+  .leftover-actions {
+    grid-template-columns: auto minmax(110px, 1fr) 90px auto 40px;
+    align-items: end;
   }
 
   .recipe-filter-row {

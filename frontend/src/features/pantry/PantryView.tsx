@@ -55,6 +55,7 @@ export function PantryView({
     () => items.filter((item) => item.expires_on && daysUntil(item.expires_on) <= 7),
     [items]
   );
+  const pantryGroups = useMemo(() => groupPantryItems(items), [items]);
 
   useEffect(() => {
     void loadItems();
@@ -257,13 +258,21 @@ export function PantryView({
           {items.length === 0 ? (
             <p className="empty-state">No pantry items yet.</p>
           ) : (
-            items.map((item) => (
-              <PantryItemRow
-                item={item}
-                key={item.id}
-                onDelete={() => void deleteItem(item.id)}
-                onUpdate={(payload) => updateItem(item, payload)}
-              />
+            pantryGroups.map((group) => (
+              <section className="pantry-group" key={group.location}>
+                <div className="pantry-group-heading">
+                  <strong>{group.label}</strong>
+                  <span>{group.items.length} item{group.items.length === 1 ? "" : "s"}</span>
+                </div>
+                {group.items.map((item) => (
+                  <PantryItemRow
+                    item={item}
+                    key={item.id}
+                    onDelete={() => void deleteItem(item.id)}
+                    onUpdate={(payload) => updateItem(item, payload)}
+                  />
+                ))}
+              </section>
             ))
           )}
         </div>
@@ -319,6 +328,11 @@ function PantryItemRow({
           {formatPantryQuantity(item.quantity, item.quantity_unit)} · {item.storage_location || "No location"} · {item.expires_on ? `expires ${item.expires_on}` : "no expiry"}
         </span>
         {item.low_stock_threshold ? <span>Low stock at {formatPantryQuantity(item.low_stock_threshold, item.quantity_unit)}</span> : null}
+        <div className="pantry-status-row">
+          {item.is_low_stock ? <StatusPill label="low stock" tone="warn" /> : null}
+          {pantryExpiryLabel(item) ? <StatusPill label={pantryExpiryLabel(item)} tone={pantryExpiryTone(item)} /> : null}
+          {item.status !== "active" ? <StatusPill label={item.status} tone="neutral" /> : null}
+        </div>
       </div>
       {editing ? (
         <>
@@ -383,6 +397,79 @@ function PantryItemRow({
 function formatPantryQuantity(value?: number | null, unit?: string | null) {
   const quantity = value ?? 0;
   return `${quantity} ${unit || "units"}`;
+}
+
+function groupPantryItems(items: PantryItem[]) {
+  const groups = new Map<string, PantryItem[]>();
+  items.forEach((item) => {
+    const location = normalizedLocation(item.storage_location);
+    groups.set(location, [...(groups.get(location) ?? []), item]);
+  });
+  return Array.from(groups.entries())
+    .sort(([left], [right]) => locationRank(left) - locationRank(right) || left.localeCompare(right))
+    .map(([location, groupItems]) => ({
+      location,
+      label: labelLocation(location),
+      items: [...groupItems].sort(sortPantryItems)
+    }));
+}
+
+function sortPantryItems(left: PantryItem, right: PantryItem) {
+  return pantryPriority(left) - pantryPriority(right) || left.name.localeCompare(right.name);
+}
+
+function pantryPriority(item: PantryItem) {
+  if (item.status !== "active") {
+    return 4;
+  }
+  if (item.is_low_stock) {
+    return 0;
+  }
+  if (item.expires_on && daysUntil(item.expires_on) <= 7) {
+    return 1;
+  }
+  return 2;
+}
+
+function normalizedLocation(location?: string | null) {
+  return location?.trim().toLowerCase() || "no_location";
+}
+
+function labelLocation(location: string) {
+  if (location === "no_location") {
+    return "No location";
+  }
+  return location.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function locationRank(location: string) {
+  const order = ["fridge", "freezer", "pantry", "counter", "no_location"];
+  const index = order.indexOf(location);
+  return index === -1 ? order.length : index;
+}
+
+function pantryExpiryLabel(item: PantryItem) {
+  if (!item.expires_on) {
+    return "";
+  }
+  const days = daysUntil(item.expires_on);
+  if (days < 0) {
+    return "expired";
+  }
+  if (days === 0) {
+    return "expires today";
+  }
+  if (days <= 7) {
+    return `${days}d expiry`;
+  }
+  return "";
+}
+
+function pantryExpiryTone(item: PantryItem): "good" | "warn" | "neutral" | "accent" {
+  if (!item.expires_on) {
+    return "neutral";
+  }
+  return daysUntil(item.expires_on) <= 7 ? "warn" : "good";
 }
 
 function daysUntil(date: string) {

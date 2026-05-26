@@ -9,12 +9,11 @@ import { HouseholdView } from "../features/households/HouseholdView";
 import { PantryView } from "../features/pantry/PantryView";
 import { RecipesView } from "../features/recipes/RecipesView";
 import { ShoppingListsView } from "../features/shopping/ShoppingListsView";
+import type { SettingsTab } from "../routes/routes";
 import { api } from "../services/api";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthProvider, Household, Invitation, User } from "../types";
 import { confirmAction } from "../utils/confirm";
 import { estimateProfileMetrics } from "../utils/goalEstimates";
-
-type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "devices" | "admin" | "data";
 
 const settingsTabMeta: Record<SettingsTab, { icon: JSX.Element; label: string }> = {
   profile: { icon: <UserCircle size={16} />, label: "Profile" },
@@ -48,6 +47,7 @@ export function SettingsPage({
   aiStatus,
   externalRecipeProviders,
   healthProviders,
+  initialTab,
   serverStatus,
   token,
   user,
@@ -67,6 +67,7 @@ export function SettingsPage({
   goal: Goal;
   healthProviders: HealthProvider[];
   households: Household[];
+  initialTab?: SettingsTab;
   serverStatus: "checking" | "online" | "offline";
   token: string;
   user: User;
@@ -114,6 +115,12 @@ export function SettingsPage({
       void loadInvitations();
     }
   }, [tab, token]);
+
+  useEffect(() => {
+    if (initialTab) {
+      setTab(initialTab);
+    }
+  }, [initialTab]);
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault();

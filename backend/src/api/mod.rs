@@ -7,6 +7,8 @@ pub mod foods;
 pub mod goals;
 pub mod health;
 pub mod households;
+pub mod leftovers;
+pub mod meal_plans;
 pub mod meals;
 pub mod ocr;
 pub mod pantry;
@@ -67,6 +69,17 @@ use crate::{
         foods::lookup_barcode,
         foods::set_favorite,
         foods::share_food,
+        leftovers::list_leftovers,
+        leftovers::create_leftover,
+        leftovers::update_leftover,
+        leftovers::delete_leftover,
+        leftovers::log_leftover,
+        meal_plans::list_planned_meals,
+        meal_plans::create_planned_meal,
+        meal_plans::update_planned_meal,
+        meal_plans::delete_planned_meal,
+        meal_plans::log_planned_meal,
+        meal_plans::create_shopping_list_from_plan,
         meals::list_daily_meals,
         meals::create_meal_log,
         meals::update_meal_log,
@@ -159,6 +172,18 @@ use crate::{
             foods::BarcodeLookupResponse,
             foods::FavoriteFoodRequest,
             foods::ShareFoodRequest,
+            leftovers::CreateLeftoverRequest,
+            leftovers::UpdateLeftoverRequest,
+            leftovers::LogLeftoverRequest,
+            leftovers::RecipeLeftoverDto,
+            leftovers::LeftoverLogResponse,
+            meal_plans::MealPlanRangeQuery,
+            meal_plans::CreatePlannedMealRequest,
+            meal_plans::UpdatePlannedMealRequest,
+            meal_plans::PlannedMealsShoppingListRequest,
+            meal_plans::PlannedMealDto,
+            meal_plans::PlannedMealLogResponse,
+            meal_plans::PlannedMealsShoppingListResponse,
             meals::MealLogDto,
             meals::CreateMealLogRequest,
             meals::UpdateMealLogRequest,
@@ -213,6 +238,8 @@ use crate::{
         (name = "households", description = "Household membership and sharing"),
         (name = "auth", description = "Email/password authentication"),
         (name = "foods", description = "Food search and local food creation"),
+        (name = "leftovers", description = "Recipe leftover tracking and leftover meal logging"),
+        (name = "meal-plans", description = "Weekly meal planning and planned-meal shopping list generation"),
         (name = "meals", description = "Food logging"),
         (name = "pantry", description = "Private and household pantry inventory"),
         (name = "recipes", description = "Private and household recipes with pantry matching"),
@@ -234,6 +261,8 @@ pub fn router() -> Router<AppState> {
         .nest("/api/households", households::router())
         .nest("/api/auth", auth::router())
         .nest("/api/foods", foods::router())
+        .nest("/api/leftovers", leftovers::router())
+        .nest("/api/meal-plans", meal_plans::router())
         .nest("/api/meals", meals::router())
         .nest("/api/pantry", pantry::router())
         .nest("/api/recipes", recipes::router())

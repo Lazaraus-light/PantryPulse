@@ -28,8 +28,13 @@ import type {
   HealthProvider,
   HealthSample,
   Invitation,
+  LeftoverLogResponse,
   MealLog,
+  PlannedMeal,
+  PlannedMealLogResponse,
+  PlannedMealsShoppingListResponse,
   PantryItem,
+  RecipeLeftover,
   Recipe,
   ImportExternalRecipeResponse,
   RecipeLogResponse,
@@ -185,6 +190,51 @@ export const api = {
     ),
   deleteMeal: (token: string, mealId: string) =>
     request<void>(`/meals/${mealId}`, { method: "DELETE" }, token),
+  leftovers: (token: string) => request<RecipeLeftover[]>("/leftovers", {}, token),
+  createLeftover: (token: string, payload: JsonBody) =>
+    request<RecipeLeftover>("/leftovers", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  updateLeftover: (token: string, leftoverId: string, payload: JsonBody) =>
+    request<RecipeLeftover>(`/leftovers/${leftoverId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deleteLeftover: (token: string, leftoverId: string) =>
+    request<void>(`/leftovers/${leftoverId}`, { method: "DELETE" }, token),
+  logLeftover: (token: string, leftoverId: string, payload: JsonBody) =>
+    request<LeftoverLogResponse>(`/leftovers/${leftoverId}/log`, {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  mealPlans: (token: string, startDate: string, endDate: string) =>
+    request<PlannedMeal[]>(
+      `/meal-plans?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`,
+      {},
+      token
+    ),
+  createPlannedMeal: (token: string, payload: JsonBody) =>
+    request<PlannedMeal>("/meal-plans", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  updatePlannedMeal: (token: string, plannedMealId: string, payload: JsonBody) =>
+    request<PlannedMeal>(`/meal-plans/${plannedMealId}`, {
+      method: "PATCH",
+      body: body(payload)
+    }, token),
+  deletePlannedMeal: (token: string, plannedMealId: string) =>
+    request<void>(`/meal-plans/${plannedMealId}`, { method: "DELETE" }, token),
+  logPlannedMeal: (token: string, plannedMealId: string) =>
+    request<PlannedMealLogResponse>(`/meal-plans/${plannedMealId}/log`, {
+      method: "POST"
+    }, token),
+  createMealPlanShoppingList: (token: string, payload: JsonBody) =>
+    request<PlannedMealsShoppingListResponse>("/meal-plans/shopping-list", {
+      method: "POST",
+      body: body(payload)
+    }, token),
   getGoal: (token: string) => request<Goal>("/goals/current", {}, token),
   updateGoal: (token: string, payload: JsonBody) =>
     request<Goal>("/goals/current", {

@@ -32,7 +32,17 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added `GET /api/health/trends` and frontend Health/Diary body trend panels for 7/30/90 day weight and body-fat changes.
 - Added a Diary weight path graph that compares logged weight against the user's selected weekly goal pace.
 - Updated Diary/Health current body metrics so health-provider samples are preferred and encrypted profile weight/body-fat values are used as the current fallback.
+- Added a Diary 7/30 day progress summary for average calories, protein consistency, logged days, average steps, workout minutes, and profile/provider-aware weight direction.
 - Expanded Settings > Admin into sectioned Overview, Integrations, Diagnostics, and Security views with provider setup summaries and searchable/filterable admin-only provider diagnostics.
+- Added an admin operations queue, provider health counts, and security/privacy checklist so admins can see prioritized actions without exposing diagnostics to normal users.
+- Added a resumable Today setup checklist that guides users through profile metrics, BMR-based goals, first food logging, pantry setup, health data, and household setup without removing existing flows.
+- Added Today next-action shortcuts for first meal logging, barcode scanning, pantry cooking, health connection prompts, and one-tap logging of favorite/recent foods with pantry pull enabled.
+- Added Today meal-plan and leftover panels so users can log today's planned meals or one serving of stored leftovers without going back through Recipes.
+- Added encrypted weekly meal planning for foods and recipes, planned-meal logging with pantry pull, repeat/move/skip actions, consecutive-day batch planning, meal-plan shopping list generation from planned recipes, and account export/import support for planned meals.
+- Added inline editing for planned meals so date, meal type, servings, and notes can be adjusted directly from the weekly planner.
+- Added encrypted recipe leftovers with fridge/freezer/pantry storage labels, grouped leftover inventory, use-by defaults, after-log save prompts, leftover meal logging that decrements remaining servings without another pantry pull, planner/recipe save actions, and account export/import support for leftovers.
+- Grouped pantry inventory by storage location and added row-level low-stock, expiry, and depleted status indicators for faster pantry review.
+- Added backend authorization tests proving another authenticated user cannot update, log, or delete a user's planned meals or leftovers.
 - Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
 - Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
 - Streamlined frontend daily-use flows: unified Add food search/recent/favorites, grouped Settings tabs, added destructive-action confirmations, compacted pantry rows behind edit mode, added checked-item shopping actions, added recipe filters, added Health logging presets, and removed demo defaults from Household forms.
@@ -54,13 +64,29 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added `GET /api/health/trends`.
 - Added `PATCH /api/meals/{meal_log_id}`.
 - Added `POST /api/meals/{meal_log_id}/copy`.
+- Added `GET /api/meal-plans`.
+- Added `POST /api/meal-plans`.
+- Added `PATCH /api/meal-plans/{planned_meal_id}`.
+- Added `DELETE /api/meal-plans/{planned_meal_id}`.
+- Added `POST /api/meal-plans/{planned_meal_id}/log`.
+- Added `POST /api/meal-plans/shopping-list`.
+- Added `GET /api/leftovers`.
+- Added `POST /api/leftovers`.
+- Added `PATCH /api/leftovers/{leftover_id}`.
+- Added `DELETE /api/leftovers/{leftover_id}`.
+- Added `POST /api/leftovers/{leftover_id}/log`.
 - Extended `PUT /api/goals/current` with encrypted `activity_level` and `goal_pace_kg_per_week`.
+- Added migration `0013_meal_plans.sql`.
+- Added migration `0014_recipe_leftovers.sql`.
 
 ### Verification
 
 - `npm run build` succeeds for the frontend.
-- `npm run test` passes 19 frontend tests.
-- `docker run ... cargo test` passes 24 backend unit tests.
+- `npm run test` passes 38 frontend tests.
+- Focused `npm run test -- TodayPage.test.tsx RecipesView.test.tsx` passes 14 tests for Today and recipe planning flows.
+- `docker run ... cargo test -- --test-threads=1` passes 34 backend tests against the Compose PostgreSQL service.
+- `docker run ... cargo test api:: -- --test-threads=1` passes 31 backend API tests, including planned-meal and leftover cross-user authorization coverage.
+- Backend account-import sanitization unit tests for visibility, status, and leftover storage values pass in Docker; host-shell Cargo remains unavailable.
 - `git diff --check` passes.
 - `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
 - `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.

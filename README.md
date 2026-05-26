@@ -1,6 +1,6 @@
 # PantryPulse
 
-PantryPulse is a privacy-first, self-hostable food logging and health tracking app built with a React/Vite frontend, Rust/Axum backend, and PostgreSQL storage. The current app includes food logging, macro goals, pantry and shopping workflows, recipe suggestions, account portability, health sample tracking, Samsung Health and Apple Health bridge scaffolds, admin-only diagnostics, and application-level encryption at rest for user-owned payloads.
+PantryPulse is a privacy-first, self-hostable food logging and health tracking app built with a React/Vite frontend, Rust/Axum backend, and PostgreSQL storage. The current app includes food logging, macro goals, pantry and shopping workflows, weekly meal planning, recipe leftovers, recipe suggestions, account portability, health sample tracking, Samsung Health and Apple Health bridge scaffolds, admin-only diagnostics, and application-level encryption at rest for user-owned payloads.
 
 ## Table Of Contents
 
@@ -22,7 +22,7 @@ The active build includes:
 - Diary meal history, workout history, health sample history, and weight-goal trend charts.
 - Profile-managed weight, height, body fat, birth year, BMI/BMR estimates, and BMR-aware goal suggestions.
 - Calorie-percentage macro targets that scale from the calorie goal.
-- Private and household shopping lists, pantry inventory, recipes, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
+- Private and household shopping lists, pantry inventory, recipes, weekly meal planning with repeat/move/skip and batch-plan shortcuts, encrypted recipe leftovers with after-log prompts, use-by dates, and storage grouping, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
 - Account export, import, and password-confirmed account deletion.
 - Health bridge token management for native Samsung Health and Apple Health bridge apps.
 - Admin-only provider status, runtime diagnostics, and technical status surfaces.
@@ -72,7 +72,7 @@ Start here, then move into the document that matches the task:
 
 The first active user becomes an admin. Later registrations are normal users. Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create optional invitation codes from Settings > Profile.
 
-Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest.
+Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, planned meals, recipe leftovers, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest.
 
 The encryption migration intentionally refuses to run if plaintext rows already exist. For pre-release dev data, recreate the database volume; for real data, write a one-off re-encryption migration before upgrading.
 

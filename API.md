@@ -42,7 +42,7 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 - `POST /api/account/import`
 - `DELETE /api/account`
 
-`GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included. Account export is rate-limited per authenticated user.
+`GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, planned meals, recipe leftovers, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included. Account export is rate-limited per authenticated user.
 
 `POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user.
 
@@ -98,6 +98,29 @@ Favorites are stored per user in `food_favorites`, so a user can pin their own f
 - `DELETE /api/meals/{meal_log_id}`
 
 Meal logs snapshot macro values at logging time so later food edits do not rewrite history. Food meal logging pulls matching food quantities from active pantry inventory by default when a matching pantry item exists. Meal updates can change meal type, logged time/date, and serving multiplier without a second pantry pull unless `pull_from_pantry` is explicitly true. Copying a food-backed meal repeats the log for the requested time/date and pulls pantry quantities by default.
+
+## Meal Plans
+
+- `GET /api/meal-plans?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD`
+- `POST /api/meal-plans`
+- `PATCH /api/meal-plans/{planned_meal_id}`
+- `DELETE /api/meal-plans/{planned_meal_id}`
+- `POST /api/meal-plans/{planned_meal_id}/log`
+- `POST /api/meal-plans/shopping-list`
+
+Planned meal payloads are encrypted before storage. The plaintext range fields are the owning user, optional linked food/recipe/household IDs, planned date, status, and timestamps. Each planned meal references exactly one accessible food or recipe and stores an encrypted title, meal type, serving amount, notes, and macro snapshot. Repeating or batch-planning meals uses repeated `POST /api/meal-plans` calls, while moving or skipping a planned meal uses `PATCH /api/meal-plans/{planned_meal_id}`.
+
+Logging a planned meal creates a normal meal log for the planned date and marks the plan item as `logged`. Food-backed planned meals pull matching pantry quantities by default. Recipe-backed planned meals pull scaled recipe ingredients from pantry. `POST /api/meal-plans/shopping-list` aggregates missing ingredients across recipe-backed planned meals in the requested range, checks current pantry availability, and adds deduplicated gaps to an existing shopping list or a new private meal-plan list.
+
+## Leftovers
+
+- `GET /api/leftovers`
+- `POST /api/leftovers`
+- `PATCH /api/leftovers/{leftover_id}`
+- `DELETE /api/leftovers/{leftover_id}`
+- `POST /api/leftovers/{leftover_id}/log`
+
+Recipe leftovers are encrypted before storage. The encrypted payload contains the leftover title, remaining/original servings, notes, and per-serving macro snapshot. Plaintext metadata is limited to owner, optional household/recipe link, storage location, status, expiration date bucket, and timestamps. Logging a leftover creates a normal meal log without pulling pantry inventory again, then decrements the encrypted remaining serving count and marks the leftover consumed when it reaches zero.
 
 ## Shopping Lists
 

@@ -96,6 +96,8 @@ pub async fn export_account(
             "foods": export_foods(&state, user_id).await?,
             "favorite_foods": export_food_favorites(&state, user_id).await?,
             "meal_logs": export_meal_logs(&state, user_id).await?,
+            "planned_meals": export_planned_meals(&state, user_id).await?,
+            "recipe_leftovers": export_recipe_leftovers(&state, user_id).await?,
             "goals": export_goals(&state, user_id).await?,
             "health_connections": export_health_connections(&state, user_id).await?,
             "health_samples": export_health_samples(&state, user_id).await?,
@@ -170,6 +172,8 @@ pub async fn import_account(
     import_health_samples(&state, &mut tx, user_id, data, &mut report).await?;
     import_food_entry_drafts(&state, &mut tx, user_id, data, &mut report).await?;
     import_recipes(&state, &mut tx, user_id, data, &mut maps, &mut report).await?;
+    import_planned_meals(&state, &mut tx, user_id, data, &maps, &mut report).await?;
+    import_recipe_leftovers(&state, &mut tx, user_id, data, &maps, &mut report).await?;
     import_pantry_items(&state, &mut tx, user_id, data, &mut maps, &mut report).await?;
     import_shopping_lists(&state, &mut tx, user_id, data, &mut maps, &mut report).await?;
     import_household_shared_meals(&state, &mut tx, user_id, data, &maps, &mut report).await?;
@@ -325,6 +329,32 @@ fn status_field(value: &Value) -> String {
         Some("archived") => "archived".to_string(),
         Some("depleted") => "depleted".to_string(),
         _ => "active".to_string(),
+    }
+}
+
+fn planned_status_field(value: &Value) -> String {
+    match string_field(value, "status").as_deref() {
+        Some("logged") => "logged".to_string(),
+        Some("skipped") => "skipped".to_string(),
+        Some("cancelled") => "cancelled".to_string(),
+        _ => "planned".to_string(),
+    }
+}
+
+fn leftover_status_field(value: &Value) -> String {
+    match string_field(value, "status").as_deref() {
+        Some("consumed") => "consumed".to_string(),
+        Some("discarded") => "discarded".to_string(),
+        _ => "active".to_string(),
+    }
+}
+
+fn leftover_storage_field(value: &Value) -> String {
+    match string_field(value, "storage_location").as_deref() {
+        Some("freezer") => "freezer".to_string(),
+        Some("pantry") => "pantry".to_string(),
+        Some("other") => "other".to_string(),
+        _ => "fridge".to_string(),
     }
 }
 
@@ -719,6 +749,111 @@ async fn import_recipes(
 
         maps.recipes.insert(old_id, new_id);
         report.imported("recipes");
+    }
+
+    Ok(())
+}
+
+async fn import_planned_meals(
+    state: &AppState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+    data: &Map<String, Value>,
+    maps: &ImportIdMaps,
+    report: &mut ImportReport,
+) -> Result<(), AppError> {
+    for row in section(data, "planned_meals") {
+        let Some(plan) = payload_object(row, "plan") else {
+            report.skipped("planned_meals", "missing planned meal payload");
+            continue;
+        };
+        let food_id = mapped_uuid(row, "food_id", &maps.foods);
+        let recipe_id = mapped_uuid(row, "recipe_id", &maps.recipes);
+        if food_id.is_none() && recipe_id.is_none() {
+            report.skipped("planned_meals", "food or recipe was not restored");
+            continue;
+        }
+        if food_id.is_some() && recipe_id.is_some() {
+            report.skipped("planned_meals", "planned meal had multiple sources");
+            continue;
+        }
+        let planned_date = date_field(row, "planned_date").unwrap_or_else(|| Utc::now().date_naive());
+        let household_id = mapped_uuid(row, "household_id", &maps.households);
+        let ciphertext = state.crypto.encrypt_json("planned_meals.plan.v1", &plan)?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO planned_meals (
+              id, user_id, household_id, food_id, recipe_id, planned_date, status, plan_ciphertext
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(household_id)
+        .bind(food_id)
+        .bind(recipe_id)
+        .bind(planned_date)
+        .bind(planned_status_field(row))
+        .bind(ciphertext)
+        .execute(&mut **tx)
+        .await?;
+        report.imported("planned_meals");
+    }
+
+    Ok(())
+}
+
+async fn import_recipe_leftovers(
+    state: &AppState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+    data: &Map<String, Value>,
+    maps: &ImportIdMaps,
+    report: &mut ImportReport,
+) -> Result<(), AppError> {
+    for row in section(data, "recipe_leftovers") {
+        let Some(leftover) = payload_object(row, "leftover") else {
+            report.skipped("recipe_leftovers", "missing leftover payload");
+            continue;
+        };
+        if leftover
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        {
+            report.skipped("recipe_leftovers", "missing leftover title");
+            continue;
+        }
+
+        let household_id = mapped_uuid(row, "household_id", &maps.households);
+        let recipe_id = mapped_uuid(row, "recipe_id", &maps.recipes);
+        let ciphertext = state
+            .crypto
+            .encrypt_json("recipe_leftovers.leftover.v1", &leftover)?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO recipe_leftovers (
+              id, user_id, household_id, recipe_id, storage_location, status, expires_on, leftover_ciphertext
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(household_id)
+        .bind(recipe_id)
+        .bind(leftover_storage_field(row))
+        .bind(leftover_status_field(row))
+        .bind(date_field(row, "expires_on"))
+        .bind(ciphertext)
+        .execute(&mut **tx)
+        .await?;
+        report.imported("recipe_leftovers");
     }
 
     Ok(())
@@ -1147,6 +1282,96 @@ async fn export_meal_logs(state: &AppState, user_id: Uuid) -> Result<Vec<Value>,
                 "logged_date": row.logged_date,
                 "entry": decrypt_payload(state, "meal_logs.entry.v1", &row.entry_ciphertext)?,
                 "created_at": row.created_at
+            }))
+        })
+        .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct PlannedMealExportRow {
+    id: Uuid,
+    household_id: Option<Uuid>,
+    food_id: Option<Uuid>,
+    recipe_id: Option<Uuid>,
+    planned_date: NaiveDate,
+    status: String,
+    plan_ciphertext: Vec<u8>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+async fn export_planned_meals(state: &AppState, user_id: Uuid) -> Result<Vec<Value>, AppError> {
+    let rows = sqlx::query_as::<_, PlannedMealExportRow>(
+        r#"
+        SELECT
+          id, household_id, food_id, recipe_id, planned_date, status,
+          plan_ciphertext, created_at, updated_at
+        FROM planned_meals
+        WHERE user_id = $1
+        ORDER BY planned_date DESC, updated_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(json!({
+                "id": row.id,
+                "household_id": row.household_id,
+                "food_id": row.food_id,
+                "recipe_id": row.recipe_id,
+                "planned_date": row.planned_date,
+                "status": row.status,
+                "plan": decrypt_payload(state, "planned_meals.plan.v1", &row.plan_ciphertext)?,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at
+            }))
+        })
+        .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct RecipeLeftoverExportRow {
+    id: Uuid,
+    household_id: Option<Uuid>,
+    recipe_id: Option<Uuid>,
+    storage_location: String,
+    status: String,
+    expires_on: Option<NaiveDate>,
+    leftover_ciphertext: Vec<u8>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+async fn export_recipe_leftovers(state: &AppState, user_id: Uuid) -> Result<Vec<Value>, AppError> {
+    let rows = sqlx::query_as::<_, RecipeLeftoverExportRow>(
+        r#"
+        SELECT
+          id, household_id, recipe_id, storage_location, status, expires_on,
+          leftover_ciphertext, created_at, updated_at
+        FROM recipe_leftovers
+        WHERE user_id = $1
+        ORDER BY updated_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(&state.pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|row| {
+            Ok(json!({
+                "id": row.id,
+                "household_id": row.household_id,
+                "recipe_id": row.recipe_id,
+                "storage_location": row.storage_location,
+                "status": row.status,
+                "expires_on": row.expires_on,
+                "leftover": decrypt_payload(state, "recipe_leftovers.leftover.v1", &row.leftover_ciphertext)?,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at
             }))
         })
         .collect()
@@ -1719,4 +1944,42 @@ async fn export_audit_logs(state: &AppState, user_id: Uuid) -> Result<Vec<Value>
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| AppError::internal("failed to serialize export"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn import_visibility_does_not_widen_without_mapped_household() {
+        let row = json!({ "visibility": "household" });
+
+        assert_eq!(private_visibility(&row, None), "private");
+        assert_eq!(food_visibility(&row, None), "local");
+
+        let household_id = Uuid::new_v4();
+        assert_eq!(private_visibility(&row, Some(household_id)), "household");
+        assert_eq!(food_visibility(&row, Some(household_id)), "household");
+    }
+
+    #[test]
+    fn import_status_fields_reject_unknown_values() {
+        let unknown = json!({ "status": "admin_only" });
+
+        assert_eq!(status_field(&unknown), "active");
+        assert_eq!(planned_status_field(&unknown), "planned");
+        assert_eq!(leftover_status_field(&unknown), "active");
+
+        assert_eq!(status_field(&json!({ "status": "depleted" })), "depleted");
+        assert_eq!(planned_status_field(&json!({ "status": "skipped" })), "skipped");
+        assert_eq!(leftover_status_field(&json!({ "status": "discarded" })), "discarded");
+    }
+
+    #[test]
+    fn import_leftover_storage_defaults_to_fridge_for_unknown_values() {
+        assert_eq!(leftover_storage_field(&json!({ "storage_location": "freezer" })), "freezer");
+        assert_eq!(leftover_storage_field(&json!({ "storage_location": "external" })), "fridge");
+        assert_eq!(leftover_storage_field(&json!({})), "fridge");
+    }
 }

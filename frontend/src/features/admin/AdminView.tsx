@@ -1,4 +1,4 @@
-import { Clipboard, Database, PlugZap, RefreshCw, Settings, Shield, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clipboard, Database, Info, PlugZap, RefreshCw, Settings, Shield, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
@@ -12,6 +12,16 @@ const ADMIN_SECTIONS: Array<{ id: AdminSection; label: string }> = [
   { id: "diagnostics", label: "Diagnostics" },
   { id: "security", label: "Security" }
 ];
+
+type AdminActionSeverity = "critical" | "warn" | "info";
+
+export type AdminActionItem = {
+  id: string;
+  title: string;
+  detail: string;
+  severity: AdminActionSeverity;
+  section: AdminSection;
+};
 
 export function AdminView({
   user,
@@ -40,6 +50,16 @@ export function AdminView({
   const providersNeedingSetup = useMemo(
     () => adminProviderStatus.filter(providerNeedsSetup).slice(0, 5),
     [adminProviderStatus]
+  );
+  const actionItems = useMemo(
+    () => buildAdminActionItems({
+      adminProviderStatus,
+      adminSettings,
+      aiStatus,
+      federation,
+      serverStatus
+    }),
+    [adminProviderStatus, adminSettings, aiStatus, federation, serverStatus]
   );
 
   if (!user.is_admin) {
@@ -109,6 +129,38 @@ export function AdminView({
               <strong>{adminSettings ? "Settings loaded" : "Limited status"}</strong>
               <StatusPill label={adminSettings ? "loaded" : "limited"} tone={adminSettings ? "good" : "warn"} />
             </article>
+            <article className="admin-summary-card">
+              <AlertTriangle size={20} />
+              <span>Actions</span>
+              <strong>{actionItems.length ? `${actionItems.length} item${actionItems.length === 1 ? "" : "s"}` : "Clear"}</strong>
+              <StatusPill label={actionItems.length ? "review" : "ready"} tone={actionItems.length ? "warn" : "good"} />
+            </article>
+          </section>
+
+          <section className="panel">
+            <div className="section-heading">
+              <h2>Operations queue</h2>
+              <StatusPill
+                label={actionItems.length ? `${actionItems.length} open` : "clear"}
+                tone={actionItems.length ? "warn" : "good"}
+              />
+            </div>
+            {actionItems.length ? (
+              <div className="admin-action-list">
+                {actionItems.slice(0, 6).map((item) => (
+                  <article className={`admin-action-item ${item.severity}`} key={item.id}>
+                    {actionIcon(item.severity)}
+                    <div>
+                      <strong>{item.title}</strong>
+                      <span>{item.detail}</span>
+                    </div>
+                    <StatusPill label={item.section} tone={item.severity === "critical" ? "warn" : item.severity === "warn" ? "warn" : "neutral"} />
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="empty-state">No admin actions are currently reported.</p>
+            )}
           </section>
 
           <section className="panel">
@@ -148,13 +200,30 @@ export function AdminView({
       ) : null}
 
       {section === "integrations" ? (
-        <section className="panel">
-          <div className="section-heading">
-            <h2>Provider status</h2>
-            <Clipboard size={20} />
-          </div>
-          <ProviderStatusList adminProviders={adminProviderStatus} />
-        </section>
+        <>
+          <section className="panel">
+            <div className="section-heading">
+              <h2>Provider summary</h2>
+              <Clipboard size={20} />
+            </div>
+            <div className="admin-stat-list" aria-label="Provider status summary">
+              <div><span>Total</span><strong>{providerSummary.total}</strong></div>
+              <div><span>Enabled</span><strong>{providerSummary.enabled}</strong></div>
+              <div><span>Configured</span><strong>{providerSummary.configured}</strong></div>
+              <div><span>Available</span><strong>{providerSummary.available}</strong></div>
+              <div><span>Disabled</span><strong>{providerSummary.disabled}</strong></div>
+              <div><span>Needs setup</span><strong>{providerSummary.needsSetup}</strong></div>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="section-heading">
+              <h2>Provider status</h2>
+              <Clipboard size={20} />
+            </div>
+            <ProviderStatusList adminProviders={adminProviderStatus} />
+          </section>
+        </>
       ) : null}
 
       {section === "diagnostics" ? (
@@ -222,15 +291,38 @@ export function AdminView({
               <h2>Security notes</h2>
               <Shield size={20} />
             </div>
-            <ul className="plain-list">
-              <li>Provider diagnostics are admin-only.</li>
-              <li>Normal users do not receive runtime configuration details.</li>
-              <li>Account exports, imports, and deletion require an authenticated user session.</li>
-            </ul>
+            <div className="admin-check-list">
+              <SecurityCheck label="Provider diagnostics" detail="Admin-only endpoint and UI surface" state="good" />
+              <SecurityCheck label="Normal-user status" detail="Runtime, build, OpenAPI, and provider details hidden" state="good" />
+              <SecurityCheck label="Registration" detail={formatRegistration(adminSettings)} state={adminSettings?.allow_public_registration ? "watch" : "good"} />
+              <SecurityCheck label="Federation privacy" detail={federation?.private_by_default ? "Private by default" : "Review sharing defaults"} state={federation?.private_by_default ? "good" : "watch"} />
+              <SecurityCheck label="Account data" detail="Export, import, and deletion require authenticated sessions" state="good" />
+            </div>
           </section>
         </>
       ) : null}
     </section>
+  );
+}
+
+function SecurityCheck({
+  detail,
+  label,
+  state
+}: {
+  detail: string;
+  label: string;
+  state: "good" | "watch";
+}) {
+  return (
+    <article className="admin-check-item">
+      {state === "good" ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+      <div>
+        <strong>{label}</strong>
+        <span>{detail}</span>
+      </div>
+      <StatusPill label={state === "good" ? "ok" : "review"} tone={state === "good" ? "good" : "warn"} />
+    </article>
   );
 }
 
@@ -247,7 +339,10 @@ function formatRegistration(adminSettings: AdminSettings | null) {
 function summarizeProviders(providers: AdminProviderStatus[]) {
   return {
     total: providers.length,
+    enabled: providers.filter((provider) => provider.enabled).length,
+    configured: providers.filter((provider) => provider.configured).length,
     available: providers.filter((provider) => provider.enabled && provider.available).length,
+    disabled: providers.filter((provider) => !provider.enabled).length,
     needsSetup: providers.filter(providerNeedsSetup).length
   };
 }
@@ -271,4 +366,102 @@ function providerSummaryTone(summary: ReturnType<typeof summarizeProviders>) {
 
 function providerNeedsSetup(provider: AdminProviderStatus) {
   return provider.configured === false || (provider.enabled && !provider.available) || provider.admin_notes.length > 0;
+}
+
+export function buildAdminActionItems({
+  adminProviderStatus,
+  adminSettings,
+  aiStatus,
+  federation,
+  serverStatus
+}: {
+  adminProviderStatus: AdminProviderStatus[];
+  adminSettings: AdminSettings | null;
+  aiStatus: AiStatus | null;
+  federation: FederationStatus | null;
+  serverStatus: "checking" | "online" | "offline";
+}): AdminActionItem[] {
+  const items: AdminActionItem[] = [];
+
+  if (serverStatus !== "online") {
+    items.push({
+      id: "backend-status",
+      title: "Backend reachability",
+      detail: serverStatus === "checking" ? "Backend health check is still pending." : "Backend health check is offline.",
+      severity: "critical",
+      section: "diagnostics"
+    });
+  }
+
+  if (!adminSettings) {
+    items.push({
+      id: "runtime-settings",
+      title: "Runtime settings",
+      detail: "Admin runtime settings are not loaded.",
+      severity: "warn",
+      section: "diagnostics"
+    });
+  }
+
+  if (federation && !federation.private_by_default) {
+    items.push({
+      id: "federation-privacy",
+      title: "Federation privacy",
+      detail: "Sharing defaults need review before federated use.",
+      severity: "critical",
+      section: "security"
+    });
+  }
+
+  if (adminSettings?.allow_public_registration) {
+    items.push({
+      id: "public-registration",
+      title: "Public registration is open",
+      detail: "ALTCHA and throttling are active, but signup volume should be monitored.",
+      severity: "info",
+      section: "security"
+    });
+  }
+
+  if (aiStatus?.enabled && aiStatus.provider_mode === "custom" && !aiStatus.custom_endpoint_configured) {
+    items.push({
+      id: "ai-endpoint",
+      title: "AI provider endpoint",
+      detail: "AI assist is enabled but the custom endpoint is not configured.",
+      severity: "warn",
+      section: "integrations"
+    });
+  }
+
+  adminProviderStatus
+    .filter(providerNeedsSetup)
+    .slice(0, 5)
+    .forEach((provider) => {
+      items.push({
+        id: `provider-${provider.id}`,
+        title: `${provider.name} setup`,
+        detail: provider.admin_notes[0] ?? `${provider.kind} provider is ${provider.status}.`,
+        severity: provider.enabled && !provider.available ? "warn" : "info",
+        section: "integrations"
+      });
+    });
+
+  return items.sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
+}
+
+function severityRank(severity: AdminActionSeverity) {
+  if (severity === "critical") {
+    return 0;
+  }
+  if (severity === "warn") {
+    return 1;
+  }
+  return 2;
+}
+
+function actionIcon(severity: AdminActionSeverity) {
+  if (severity === "critical" || severity === "warn") {
+    return <AlertTriangle size={18} />;
+  }
+  return <Info size={18} />;
 }

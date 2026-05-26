@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 export type Screen = "today" | "health" | "add" | "diary" | "settings";
 export type AuthMode = "register" | "login";
+export type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "devices" | "admin" | "data";
 
 export type AppRoute = {
   id: Screen;

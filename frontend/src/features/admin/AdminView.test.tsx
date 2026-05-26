@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
-import { AdminView } from "./AdminView";
+import { AdminView, buildAdminActionItems } from "./AdminView";
 
 describe("AdminView status visibility", () => {
   it("blocks non-admin users when rendered directly", () => {
@@ -41,10 +41,13 @@ describe("AdminView status visibility", () => {
 
     expect(screen.getByText("Admin status")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByText("Operations queue")).toBeInTheDocument();
+    expect(screen.getByText("Garmin setup")).toBeInTheDocument();
     expect(screen.getByText("Provider attention")).toBeInTheDocument();
     expect(screen.queryByText("Provider status")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
+    expect(screen.getByText("Provider summary")).toBeInTheDocument();
     expect(screen.getByText("Provider status")).toBeInTheDocument();
     expect(screen.getByText("Garmin")).toBeInTheDocument();
     expect(screen.getByText("GARMIN_CLIENT_ID is not configured")).toBeInTheDocument();
@@ -58,6 +61,37 @@ describe("AdminView status visibility", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Security" }));
     expect(screen.getByText("Security notes")).toBeInTheDocument();
+    expect(screen.getByText("Provider diagnostics")).toBeInTheDocument();
+  });
+});
+
+describe("buildAdminActionItems", () => {
+  it("prioritizes offline backend, unsafe sharing, and provider setup issues", () => {
+    const items = buildAdminActionItems({
+      adminProviderStatus: [adminProvider({ enabled: true, available: false })],
+      adminSettings: adminSettings({ allow_public_registration: true }),
+      aiStatus: aiStatus({ enabled: true, provider_mode: "custom", custom_endpoint_configured: false }),
+      federation: federation({ private_by_default: false }),
+      serverStatus: "offline"
+    });
+
+    expect(items.map((item) => item.id)).toEqual([
+      "backend-status",
+      "federation-privacy",
+      "ai-endpoint",
+      "provider-garmin",
+      "public-registration"
+    ]);
+  });
+
+  it("returns no actions when admin state is healthy", () => {
+    expect(buildAdminActionItems({
+      adminProviderStatus: [adminProvider({ enabled: true, configured: true, available: true, admin_notes: [] })],
+      adminSettings: adminSettings(),
+      aiStatus: aiStatus(),
+      federation: federation(),
+      serverStatus: "online"
+    })).toEqual([]);
   });
 });
 

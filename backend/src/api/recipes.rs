@@ -266,6 +266,19 @@ struct RecipePrivateData {
     instructions: Vec<String>,
 }
 
+#[derive(Clone, Debug)]
+pub struct RecipePlanningData {
+    pub household_id: Option<Uuid>,
+    pub name: String,
+    pub servings: f64,
+    pub calories_per_serving: f64,
+    pub protein_g: f64,
+    pub carbs_g: f64,
+    pub fat_g: f64,
+    pub fiber_g: f64,
+    pub ingredients: Vec<RecipeIngredientInput>,
+}
+
 #[derive(sqlx::FromRow)]
 struct RecipeRecord {
     id: Uuid,
@@ -849,6 +862,32 @@ async fn fetch_recipe_record(state: &AppState, recipe_id: Uuid) -> Result<Recipe
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(|| AppError::not_found("recipe was not found"))
+}
+
+pub async fn recipe_planning_data_for_user(
+    state: &AppState,
+    user_id: Uuid,
+    recipe_id: Uuid,
+) -> Result<RecipePlanningData, AppError> {
+    ensure_recipe_access(state, user_id, recipe_id).await?;
+    let row = fetch_recipe_record(state, recipe_id).await?;
+    let private = row.decrypt_private(state)?;
+    Ok(RecipePlanningData {
+        household_id: row.household_id,
+        name: private.name,
+        servings: private.servings,
+        calories_per_serving: private.calories_per_serving,
+        protein_g: private.protein_g,
+        carbs_g: private.carbs_g,
+        fat_g: private.fat_g,
+        fiber_g: private.fiber_g,
+        ingredients: private.ingredients,
+    })
+}
+
+pub fn scaled_recipe_needs(data: &RecipePlanningData, serving_multiplier: f64) -> Vec<PantryNeed> {
+    let scale = serving_multiplier / data.servings.max(0.1);
+    scaled_needs(&data.ingredients, scale)
 }
 
 async fn recipe_dto_for_record(

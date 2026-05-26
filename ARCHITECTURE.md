@@ -25,6 +25,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Settings-owned shopping list management for private and household lists, including barcode scanning
 - Settings-owned pantry inventory management for private and household items, including barcode scanning
 - Settings-owned recipe creation/editing, reviewed external recipe import, pantry and goal-aware suggestions, pantry matching, recipe logging, and missing-ingredient shopping actions
+- Settings-owned weekly meal planning for foods and recipes, planned-meal repeat/move/skip shortcuts, batch planning, planned-meal logging, encrypted leftover tracking with after-log prompts, use-by dates, storage grouping, and meal-plan shopping list generation
 - Persistent theme preferences for light, dark, OLED dark, and system modes
 
 Macro goals are edited as calorie percentages in the frontend. The app derives gram targets from `target_calories` before calling the goals API, so changing calories automatically scales protein, carb, and fat targets. Goals also store activity level and weekly goal pace in the encrypted goal payload. The frontend can estimate maintenance calories from the authenticated user's encrypted profile metrics and offer calorie/macro suggestions without applying them until the user chooses to.
@@ -47,6 +48,8 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/auth`: ALTCHA challenge, invitation codes, registration, and login
 - `api/foods`: local food database
 - `api/meals`: food logs and daily totals
+- `api/meal_plans`: encrypted planned meals, planned-meal logging, reusable plan actions through create/update semantics, and shopping list generation from planned recipes
+- `api/leftovers`: encrypted recipe leftover inventory and leftover meal logging without a second pantry pull
 - `api/shopping_lists`: encrypted private and household shopping lists
 - `api/pantry`: encrypted private and household pantry inventory
 - `api/recipes`: encrypted private and household recipes, TheMealDB external import, pantry and goal-aware suggestions, and pantry-aware actions
@@ -85,6 +88,8 @@ Core tables:
 - `shopping_list_items`
 - `pantry_items`
 - `recipes`
+- `planned_meals`
+- `recipe_leftovers`
 - `account_invitations`
 - `auth_altcha_challenges`
 - `auth_rate_limits`
@@ -106,6 +111,10 @@ Shopping lists encrypt list names and item details, including names, quantities,
 Pantry items encrypt item names, quantities, units, storage locations, low-stock thresholds, and notes. Ownership, household IDs, linked food IDs, visibility, status, expiration date buckets, and timestamps remain plaintext for authorization, filtering, and expiring-item views.
 
 Recipes encrypt names, descriptions, nutrition snapshots, ingredients, ingredient quantities, and instructions. Ownership, household IDs, visibility, status, and timestamps remain plaintext for authorization and recipe listing. Pantry-aware recipe matching and suggestions decrypt accessible recipe, pantry, and goal payloads in the backend, compute ingredient availability and goal fit, and return only application-level scores, missing ingredients, and serving guidance.
+
+Planned meals encrypt meal type, title snapshots, serving amounts, notes, and macro snapshots. Planned date, status, owner, and optional linked food/recipe/household IDs remain plaintext for weekly range queries, authorization, logging, and shopping list generation. Meal-plan shopping generation decrypts planned recipe snapshots and accessible recipe ingredients server-side, aggregates missing ingredient needs, compares them with encrypted pantry inventory, and writes encrypted shopping list items.
+
+Recipe leftovers encrypt the leftover title, remaining/original serving counts, notes, and per-serving macro snapshots. Owner, optional household/recipe link, storage location, status, expiration date bucket, and timestamps remain plaintext for authorization, filtering, and expiration views. Logging a leftover creates a regular meal log from the encrypted macro snapshot and decrements the encrypted remaining serving count without pulling pantry inventory again.
 
 External recipe providers are backend-only adapters. TheMealDB search/detail responses are returned to the frontend for review and are not persisted until a user explicitly imports them into the encrypted recipe model.
 

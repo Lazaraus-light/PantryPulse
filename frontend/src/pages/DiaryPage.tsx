@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Copy, Pencil, RefreshCw, Trash2 } from "lucide-r
 import { useEffect, useMemo, useState } from "react";
 import { MacroRing, MetricCard } from "../components/ui";
 import { emptyDaily, emptyHealth } from "../features/app/defaults";
+import { DiaryProgressSummary } from "../features/diary/DiaryProgressSummary";
 import { HealthTrendsPanel } from "../features/health/HealthTrendsPanel";
 import { MealLogEditor, type MealLogEditPayload } from "../features/meals/MealLogEditor";
 import { api } from "../services/api";
@@ -55,6 +56,18 @@ export function DiaryPage({
   );
   const workoutHealthEntries = useMemo(() => workoutEntries(healthEntries), [healthEntries]);
   const otherHealthEntries = useMemo(() => standaloneEntries(healthEntries), [healthEntries]);
+  const progressRefreshKey = useMemo(
+    () => [
+      selectedDate,
+      daily.meals.length,
+      daily.totals.calories,
+      daily.totals.protein_g,
+      dailyHealth.samples.length,
+      dailyHealth.totals.steps,
+      dailyHealth.totals.workout_minutes
+    ].join(":"),
+    [daily, dailyHealth, selectedDate]
+  );
 
   useEffect(() => {
     void loadDay(selectedDate);
@@ -158,6 +171,15 @@ export function DiaryPage({
         <MetricCard label="Workout" value={dailyHealth.totals.workout_minutes} unit="min" />
         <MetricCard label="Sleep" value={dailyHealth.totals.sleep_minutes} unit="min" />
       </div>
+
+      <DiaryProgressSummary
+        goal={goal}
+        refreshKey={progressRefreshKey}
+        selectedDate={selectedDate}
+        token={token}
+        user={user}
+        onError={onError}
+      />
 
       <HealthTrendsPanel
         compact

@@ -16,7 +16,13 @@ Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architectu
 - Added backend-backed 7/30/90 day weight and body-fat trends in Health and Diary.
 - Added a Diary weight path graph that shows whether logged weight is moving toward the selected weekly goal pace.
 - Updated current body metric display to use health-provider samples first and profile weight/body-fat values as fallback.
+- Added a Diary 7/30 day progress summary for average calories, protein consistency, logged days, average steps, workout minutes, and weight direction.
 - Expanded the admin panel with Overview, Integrations, Diagnostics, and Security sections plus provider setup summaries and searchable/filterable provider diagnostics.
+- Added an admin operations queue, provider health counts, and security/privacy checklist for prioritized admin review.
+- Added a resumable Today setup checklist for profile metrics, BMR-based goals, first food logging, pantry setup, health data, and household setup.
+- Added Today next-action shortcuts and one-tap favorite/recent food logging with pantry pull enabled.
+- Added encrypted weekly meal planning for foods and recipes, planned-meal logging with pantry pull, repeat/move/skip actions, consecutive-day batch planning, meal-plan shopping list generation, and account export/import support for planned meals.
+- Added encrypted recipe leftovers with fridge/freezer/pantry storage labels, grouped leftover inventory, use-by defaults, after-log save prompts, leftover logging that decrements remaining servings without pulling pantry again, and account export/import support for leftovers.
 - Clarified recipe cards with explicit `kcal per serving` copy and live calorie estimates for selected log servings.
 - Streamlined the Recipes view with a primary recipe book, collapsed create/import tools, per-serving calorie estimates, and selected-serving shopping-list actions.
 - Added daily-use frontend QoL improvements: unified Add food mode, grouped Settings areas, delete/revoke confirmations, compact Pantry edit rows, Shopping checked-item actions, Recipe search/readiness filters, Health logging presets, and blank Household forms.

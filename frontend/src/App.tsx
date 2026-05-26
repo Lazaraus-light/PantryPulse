@@ -7,7 +7,7 @@ import { AuthScreen } from "./pages/AuthPage";
 import { DiaryPage } from "./pages/DiaryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayView } from "./pages/TodayPage";
-import { screenFromHash, type Screen } from "./routes/routes";
+import { screenFromHash, type Screen, type SettingsTab } from "./routes/routes";
 import { api } from "./services/api";
 import type {
   AdminProviderStatus,
@@ -22,6 +22,8 @@ import type {
   Goal,
   Household,
   HealthProvider,
+  PlannedMeal,
+  RecipeLeftover,
   User
 } from "./types";
 import { loggedAtForDate, messageFor, percent, todayIso } from "./utils/format";
@@ -32,6 +34,7 @@ export default function App() {
   const [token, setToken] = useState(() => localStorage.getItem(tokenKey) ?? "");
   const [user, setUser] = useState<User | null>(null);
   const [screen, setScreen] = useState<Screen>(() => screenFromHash());
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
   const [diaryDate, setDiaryDate] = useState(todayIso());
   const [addLogDate, setAddLogDate] = useState(todayIso());
   const [daily, setDaily] = useState<DailyMealsResponse>(emptyDaily);
@@ -39,6 +42,8 @@ export default function App() {
   const [foods, setFoods] = useState<Food[]>([]);
   const [healthDaily, setHealthDaily] = useState<DailyHealthResponse>(emptyHealth);
   const [healthProviders, setHealthProviders] = useState<HealthProvider[]>([]);
+  const [plannedMeals, setPlannedMeals] = useState<PlannedMeal[]>([]);
+  const [leftovers, setLeftovers] = useState<RecipeLeftover[]>([]);
   const [externalRecipeProviders, setExternalRecipeProviders] = useState<ExternalRecipeProvider[]>([]);
   const [drafts, setDrafts] = useState<FoodEntryDraft[]>([]);
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
@@ -106,14 +111,19 @@ export default function App() {
     }
     setLoading(true);
     try {
-      const [dailyMeals, currentGoal, foodList] = await Promise.all([
+      const today = todayIso();
+      const [dailyMeals, currentGoal, foodList, todayPlannedMeals, leftoverList] = await Promise.all([
         api.dailyMeals(token),
         api.getGoal(token),
-        api.listFoods(token)
+        api.listFoods(token),
+        api.mealPlans(token, today, today),
+        api.leftovers(token)
       ]);
       setDaily(dailyMeals);
       setGoal(currentGoal);
       setFoods(foodList);
+      setPlannedMeals(todayPlannedMeals);
+      setLeftovers(leftoverList);
       const [healthSummary, providerList, recipeProviderList, draftList, currentAiStatus, householdList] = await Promise.all([
         api.dailyHealth(token),
         api.healthProviders(token),
@@ -154,6 +164,8 @@ export default function App() {
     setDaily(emptyDaily);
     setHealthDaily(emptyHealth);
     setHealthProviders([]);
+    setPlannedMeals([]);
+    setLeftovers([]);
     setExternalRecipeProviders([]);
     setDrafts([]);
     setAiStatus(null);
@@ -163,9 +175,12 @@ export default function App() {
     setAdminProviderStatus([]);
   }
 
-  function navigate(nextScreen: Screen) {
+  function navigate(nextScreen: Screen, options: { settingsTab?: SettingsTab } = {}) {
     if (nextScreen === "add") {
       setAddLogDate(screen === "diary" ? diaryDate : todayIso());
+    }
+    if (nextScreen === "settings" && options.settingsTab) {
+      setSettingsTab(options.settingsTab);
     }
     setScreen(nextScreen);
     const nextHash = `#/${nextScreen}`;
@@ -199,7 +214,13 @@ export default function App() {
           daily={daily}
           foods={foods}
           goal={goal}
+          healthDaily={healthDaily}
+          healthProviders={healthProviders}
+          households={households}
           macroPercents={macroPercents}
+          plannedMeals={plannedMeals}
+          leftovers={leftovers}
+          user={user}
           onCopyMeal={async (meal) => {
             await api.copyMealLog(token, meal.id, {
               meal_type: meal.meal_type,
@@ -212,6 +233,37 @@ export default function App() {
           onDeleteMeal={async (mealId) => {
             await api.deleteMeal(token, mealId);
             await refreshAppData();
+          }}
+          onLogFood={async (food, mealType) => {
+            await api.createMealLog(token, {
+              food_id: food.id,
+              meal_type: mealType,
+              serving_multiplier: 1,
+              logged_at: loggedAtForDate(todayIso()),
+              pull_from_pantry: true
+            });
+            setNotice(`${food.name} logged.`);
+            await refreshAppData();
+          }}
+          onLogLeftover={async (leftover, mealType, servings) => {
+            await api.logLeftover(token, leftover.id, {
+              meal_type: mealType,
+              servings
+            });
+            setNotice(`${leftover.title} logged.`);
+            await refreshAppData();
+          }}
+          onLogPlannedMeal={async (plannedMeal) => {
+            await api.logPlannedMeal(token, plannedMeal.id);
+            setNotice(`${plannedMeal.title} logged.`);
+            await refreshAppData();
+          }}
+          onSetupNavigate={(target) => {
+            if (target.screen === "settings") {
+              navigate("settings", { settingsTab: target.tab });
+              return;
+            }
+            navigate(target.screen);
           }}
           onUpdateMeal={async (meal, payload) => {
             await api.updateMealLog(token, meal.id, payload);
@@ -290,6 +342,7 @@ export default function App() {
           foods={foods}
           goal={goal}
           healthProviders={healthProviders}
+          initialTab={settingsTab}
           households={households}
           serverStatus={serverStatus}
           token={token}

@@ -315,6 +315,61 @@ export type RecipeSuggestion = {
   reasons: string[];
 };
 
+export type PlannedMeal = {
+  id: string;
+  household_id?: string | null;
+  planned_date: string;
+  meal_type: string;
+  food_id?: string | null;
+  recipe_id?: string | null;
+  title: string;
+  serving_multiplier: number;
+  notes?: string | null;
+  status: string;
+  calories: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PlannedMealLogResponse = {
+  planned_meal: PlannedMeal;
+  meal: MealLog;
+};
+
+export type PlannedMealsShoppingListResponse = {
+  shopping_list?: ShoppingList | null;
+  added_items: MissingIngredient[];
+};
+
+export type RecipeLeftover = {
+  id: string;
+  household_id?: string | null;
+  recipe_id?: string | null;
+  title: string;
+  remaining_servings: number;
+  original_servings: number;
+  storage_location: string;
+  expires_on?: string | null;
+  status: string;
+  notes?: string | null;
+  calories_per_serving: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LeftoverLogResponse = {
+  leftover: RecipeLeftover;
+  meal: MealLog;
+};
+
 export type ExternalRecipeProvider = {
   id: string;
   name: string;

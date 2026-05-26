@@ -16,8 +16,17 @@ Core cleanup is implemented:
 - Admin provider diagnostics can be searched and filtered by setup state, availability, disabled state, provider type, status, and admin notes.
 - The normal-user `Settings > Status` tab was removed.
 - `GET /api/admin/provider-status` returns detailed provider diagnostics and requires admin permissions.
+- A resumable `Today` setup checklist now guides users through profile metrics, BMR-based goals, first food logging, pantry setup, health data, and household setup while preserving existing flows.
+- `Today` now includes next-action shortcuts and one-tap favorite/recent food logging with pantry pull enabled.
+- `Today` now surfaces today's planned meals and stored leftovers with direct log actions.
+- `Diary` now includes a 7/30 day progress summary for average calories, protein consistency, logged days, average steps, workout minutes, and weight direction using provider data with profile fallback.
+- `Settings > Admin` now includes an operations queue, provider health counts, and security/privacy checklist for prioritized admin review.
+- `Settings > Recipes` now includes encrypted weekly meal planning, planned-meal logging, repeat/move/skip/edit planner actions, consecutive-day batch planning, encrypted leftover tracking/logging, after-log leftover prompts, use-by defaults, grouped storage views, meal-plan shopping list generation, and account export/import support for planned meals and leftovers.
+- `Settings > Pantry` now groups inventory by storage location and shows low-stock, expiry, and depleted indicators in each row.
 - Frontend tests cover non-admin role/status hiding and admin provider notes.
 - Backend tests cover user role serialization, admin permission checks, and provider-status access.
+- Backend account-import unit tests now cover visibility, status, and leftover storage sanitization.
+- Backend authorization tests now cover planned-meal and leftover update/log/delete attempts from another authenticated user.
 - Playwright E2E tests cover non-admin Settings privacy, admin status/provider details, and Health connection copy.
 - Registration now uses database-backed single-use ALTCHA challenge claims plus blind-index throttling for registration, login, and challenge issuance.
 - Blind-index throttling now also covers invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
@@ -27,7 +36,7 @@ Remaining follow-up:
 
 - Keep normal-user provider messages short and non-technical in Health or Devices only.
 - Add a user-flow roadmap that improves first-run setup, daily logging, meal planning, insights, accessibility, and habit support without removing existing pantry, shopping, recipe, health, admin, security, or data-portability functionality.
-- Continue broader meal planning, authorization coverage, and suggestion interaction tests.
+- Continue broader pantry, shopping, account import, and suggestion interaction authorization tests.
 - Add the end-user, security, and privacy improvements listed in the future iteration backlog below.
 
 ## Future Iteration Backlog
@@ -140,10 +149,10 @@ Recommended flow:
    - log planned meals to Diary
    - generate shopping list from planned meals
    - preserve pantry-ready highlighting
-6. Add leftovers and batch-cooking support:
-   - mark remaining servings
-   - log leftovers later
-   - optionally add leftovers to pantry/freezer
+6. Extend leftovers and batch-cooking support:
+   - current slice supports encrypted leftover records, remaining servings, fridge/freezer/pantry storage labels, use-by defaults, grouped storage views, after-log save prompts, and logging leftovers later
+   - next slice should add richer freezer inventory views, persistent reminder settings, and notification surfaces
+   - build on the current repeat, move, skip, and consecutive-day batch-planning shortcuts
 7. Improve pantry quality of life:
    - low-stock reminders
    - expiration grouping
@@ -303,7 +312,7 @@ Priority improvements for future security and privacy iterations:
 1. Add first-run setup checklist and resumable onboarding for profile, goals, pantry, devices, and household.
 2. Add Today `Log again`/`usual meals` shortcuts and lightweight next-action prompts.
 3. Add Diary weekly/monthly summaries and improve goal-progress storytelling.
-4. Add weekly meal planning, leftovers, batch cooking, and planned-meal shopping-list generation.
+4. Add batch-cooking inventory views, freezer reminders, and leftover reminder improvements.
 5. Improve pantry/shopping quality of life: expiry groups, low-stock reminders, quick restock, checked-to-pantry bulk flow, and unit normalization.
 6. Add user-safe connection summaries and sync history to Health and Devices.
 7. Add privacy dashboard, data retention controls, and account import preview.
