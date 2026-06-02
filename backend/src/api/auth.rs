@@ -408,18 +408,27 @@ pub async fn register(
         return Err(AppError::conflict("email is already registered"));
     }
 
+    let active_count: i64 =
+        sqlx::query("SELECT COUNT(*) AS count FROM users WHERE is_active = true")
+            .fetch_one(&mut *tx)
+            .await?
+            .try_get("count")?;
+
+    if registration_requires_invitation(
+        &state.config.registration_mode,
+        state.config.allow_public_registration,
+        active_count,
+    ) && invite_token.is_none()
+    {
+        return Err(AppError::bad_request("invitation code is required"));
+    }
+
     let invitation_id = match invite_token.as_deref() {
         Some(invite_token) => {
             Some(validate_registration_invitation(&state, &mut tx, invite_token, &email_blind_index).await?)
         }
         None => None,
     };
-
-    let active_count: i64 =
-        sqlx::query("SELECT COUNT(*) AS count FROM users WHERE is_active = true")
-            .fetch_one(&mut *tx)
-            .await?
-            .try_get("count")?;
 
     let role = if active_count == 0 {
         "admin"
@@ -469,6 +478,15 @@ pub async fn register(
     let user: UserDto = user.decrypt(&state.crypto)?.into();
     let token = create_token(&user, &state)?;
     Ok(Json(AuthResponse { token, user }))
+}
+
+fn registration_requires_invitation(
+    registration_mode: &str,
+    allow_public_registration: bool,
+    active_count: i64,
+) -> bool {
+    active_count > 0
+        && !(allow_public_registration && registration_mode.trim().eq_ignore_ascii_case("open"))
 }
 
 async fn verify_altcha_payload(
@@ -847,6 +865,27 @@ mod tests {
 
         assert_eq!(error.status, StatusCode::BAD_REQUEST);
         assert_eq!(error.message, "altcha verification is required");
+    }
+
+    #[test]
+    fn requires_invitation_after_bootstrap_unless_public_registration_is_open() {
+        assert!(!registration_requires_invitation(
+            "first_user_then_invite",
+            false,
+            0
+        ));
+        assert!(!registration_requires_invitation("open", true, 1));
+        assert!(registration_requires_invitation(
+            "first_user_then_invite",
+            false,
+            1
+        ));
+        assert!(registration_requires_invitation("open", false, 1));
+        assert!(registration_requires_invitation(
+            "first_user_then_invite",
+            true,
+            1
+        ));
     }
 
     #[test]

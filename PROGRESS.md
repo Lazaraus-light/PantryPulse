@@ -12,9 +12,10 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added database-backed single-use ALTCHA challenge claims and blind-index auth throttling for registration, login, and challenge issuance.
 - Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 - Extended blind-index throttling to account export, health sample uploads, health provider sync, and external recipe provider calls.
+- Changed registration defaults and backend enforcement so the first active account can bootstrap without an invite, then later member signups require invitation codes unless public registration is explicitly configured open.
 - Changed registration so the first active user becomes admin and every later registration becomes a normal member account.
 - Added authenticated invitation creation, listing, and revocation under Settings > Profile.
-- Invitation codes can optionally be restricted to one email address and are accepted during registration without granting admin permissions.
+- Invitation codes can optionally be restricted to one email address and are required for default post-bootstrap member registration without granting admin permissions.
 - Added `POST /api/account/import` for restoring a previous `pantrypulse.account_export.v1` file into the currently authenticated account.
 - Account import assigns fresh IDs, re-binds ownership to the current user, remaps restored food/pantry/recipe/shopping/household relationships, and skips bridge token secrets plus audit log references.
 - Added Settings > Data upload UI so users can export, delete, later create a new account, and import the previous export.
@@ -45,7 +46,10 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added backend authorization tests proving another authenticated user cannot update, log, or delete a user's planned meals or leftovers.
 - Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
 - Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
+- Split the Recipes screen into planner, leftovers, recipe card/suggestion, draft-field, type, and helper modules while preserving existing recipe, meal-planning, leftover, import, and shopping handoff behavior.
 - Streamlined frontend daily-use flows: unified Add food search/recent/favorites, grouped Settings tabs, added destructive-action confirmations, compacted pantry rows behind edit mode, added checked-item shopping actions, added recipe filters, added Health logging presets, and removed demo defaults from Household forms.
+- Split the Health screen into focused summary, connection prompt, manual logging, entries, and helper modules while preserving the user-facing health metrics/sample workflow and keeping provider diagnostics admin-owned.
+- Stabilized recipe planner frontend tests by deriving planned-meal fixture dates from the currently rendered planner week instead of fixed May 2026 dates.
 - Confirmed Apple Health should be implemented as a native iOS HealthKit bridge, not direct browser access, with scoped upload into the existing encrypted health sample API.
 - Added Apple Health as an `ios_bridge` provider with `APPLE_HEALTH_ENABLED`, Settings > Devices bridge-token support, admin provider diagnostics, and a SwiftUI HealthKit bridge app.
 - Connected project documentation through the root README documentation index and added cross-links between API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
@@ -83,6 +87,9 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 
 - `npm run build` succeeds for the frontend.
 - `npm run test` passes 38 frontend tests.
+- `docker run ... cargo test api::auth::tests:: -- --test-threads=1` passes 6 backend auth tests, including the invite-only registration requirement helper.
+- `npm run build` and `npm run test` pass after the Recipes component/helper split.
+- `npm run test` passes after the Health component split and recipe planner date-stability update.
 - Focused `npm run test -- TodayPage.test.tsx RecipesView.test.tsx` passes 14 tests for Today and recipe planning flows.
 - `docker run ... cargo test -- --test-threads=1` passes 34 backend tests against the Compose PostgreSQL service.
 - `docker run ... cargo test api:: -- --test-threads=1` passes 31 backend API tests, including planned-meal and leftover cross-user authorization coverage.

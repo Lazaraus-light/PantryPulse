@@ -136,7 +136,12 @@ export function AuthScreen({
           {mode === "register" ? (
             <label>
               Invitation code
-              <input value={inviteToken} onChange={(event) => setInviteToken(event.target.value)} autoComplete="off" />
+              <input
+                value={inviteToken}
+                onChange={(event) => setInviteToken(event.target.value)}
+                autoComplete="off"
+                placeholder="Required for new member accounts"
+              />
             </label>
           ) : null}
           <label>

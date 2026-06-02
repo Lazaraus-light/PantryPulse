@@ -17,7 +17,7 @@ PantryPulse is a privacy-first, self-hostable food logging and health tracking a
 The active build includes:
 
 - Today/Health/+/Diary/Settings navigation with quick-add food logging.
-- ALTCHA-protected registration, normal post-first-user signups, and optional invitation codes.
+- ALTCHA-protected registration with first-account bootstrap and invite-only member signups.
 - Meal copy/edit actions, barcode logging by portions or grams, local Tesseract OCR nutrition scanning, and per-user favorites.
 - Diary meal history, workout history, health sample history, and weight-goal trend charts.
 - Profile-managed weight, height, body fat, birth year, BMI/BMR estimates, and BMR-aware goal suggestions.
@@ -70,7 +70,7 @@ Start here, then move into the document that matches the task:
 
 4. Open `https://localhost:3443`.
 
-The first active user becomes an admin. Later registrations are normal users. Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create optional invitation codes from Settings > Profile.
+The first active user becomes an admin. Later registrations are normal users and require an invitation code by default. Registration also requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create invitation codes from Settings > Profile.
 
 Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, planned meals, recipe leftovers, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest.
 

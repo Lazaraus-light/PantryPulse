@@ -25,7 +25,10 @@ Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architectu
 - Added encrypted recipe leftovers with fridge/freezer/pantry storage labels, grouped leftover inventory, use-by defaults, after-log save prompts, leftover logging that decrements remaining servings without pulling pantry again, and account export/import support for leftovers.
 - Clarified recipe cards with explicit `kcal per serving` copy and live calorie estimates for selected log servings.
 - Streamlined the Recipes view with a primary recipe book, collapsed create/import tools, per-serving calorie estimates, and selected-serving shopping-list actions.
+- Split the Recipes screen into planner, leftovers, recipe card/suggestion, draft-field, type, and helper modules while preserving existing recipe, meal-planning, leftover, import, and shopping handoff behavior.
 - Added daily-use frontend QoL improvements: unified Add food mode, grouped Settings areas, delete/revoke confirmations, compact Pantry edit rows, Shopping checked-item actions, Recipe search/readiness filters, Health logging presets, and blank Household forms.
+- Split the Health screen into focused summary, connection prompt, manual logging, entries, and helper modules while keeping Health free of technical provider diagnostics.
+- Stabilized recipe planner frontend tests so planned-meal fixtures stay inside the currently rendered week.
 - Moved technical status indicators and diagnostics into admin-only Settings > Admin.
 - Added encrypted private and household shopping lists with backend APIs and Settings UI for list/item management.
 - Added encrypted private and household pantry inventory with Settings UI and shopping item move-to-pantry support.
@@ -40,7 +43,8 @@ Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architectu
 - Extended blind-index throttling to invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, and account import.
 - Extended blind-index throttling to account export, health sample uploads, health provider sync, and external recipe provider calls.
 - Opened post-first-user registration so later signups become normal member accounts instead of being blocked by invite-only wording.
-- Added authenticated invitation creation, listing, revocation, and optional invite-code acceptance during registration.
+- Added authenticated invitation creation, listing, revocation, and invite-code acceptance during registration.
+- Changed default registration back to first-account bootstrap plus invite-only member signups.
 - Added pantry and shopping-list barcode camera scanning using the existing local/Open Food Facts lookup flow.
 - Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
 - Added Apple Health as an iOS bridge provider with a native SwiftUI HealthKit bridge app and scoped bridge-token pairing.

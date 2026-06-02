@@ -8,7 +8,7 @@ PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL da
 
 The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite. It currently implements:
 
-- ALTCHA-protected user registration, optional invitation codes, and login
+- ALTCHA-protected user registration, invite-only member signups, and login
 - Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
 - Diary screen for date-based food log history and meal deletion
@@ -96,7 +96,7 @@ Core tables:
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. User profile metrics such as weight, height, and body fat percentage live in the encrypted user profile payload. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
-Registration creates the first active user as admin and all later users as members. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers.
+Registration creates the first active user as admin and all later users as members. After bootstrap, member registration requires a valid invitation code by default. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers.
 
 Account export decrypts the authenticated user's encrypted payloads into a portable `pantrypulse.account_export.v1` JSON file. Account import accepts that file under a newly authenticated account, assigns fresh IDs, remaps restored relationships, and re-encrypts payloads with the active backend key. Raw bridge token secrets and audit log records are not restored.
 

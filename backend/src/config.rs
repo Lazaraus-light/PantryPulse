@@ -114,8 +114,8 @@ impl Config {
                 5,
             )?,
             run_migrations: read_bool("RUN_MIGRATIONS", true),
-            registration_mode: read_string("REGISTRATION_MODE", "open"),
-            allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", true),
+            registration_mode: read_string("REGISTRATION_MODE", "first_user_then_invite"),
+            allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", false),
             features: FeatureFlags {
                 federation_enabled: read_bool("FEDERATION_ENABLED", false),
                 health_connect_enabled: read_bool("HEALTH_CONNECT_ENABLED", true),

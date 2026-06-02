@@ -10,7 +10,7 @@ Use `Authorization: Bearer <token>` for authenticated endpoints.
 
 ### `POST /api/auth/register`
 
-Creates an account after an ALTCHA proof-of-work verification is solved. If no active users exist, the created account receives admin permissions. Later registrations are normal member accounts. `invite_token` is optional and marks a matching invitation as accepted when supplied. Registration and invitation-code validation are rate-limited by server-side blind-index buckets.
+Creates an account after an ALTCHA proof-of-work verification is solved. If no active users exist, the created account receives admin permissions. Later registrations are normal member accounts and require a valid `invite_token` by default. A matching invitation is marked as accepted when used. Registration and invitation-code validation are rate-limited by server-side blind-index buckets.
 
 ### `GET /api/auth/altcha`
 

@@ -12,7 +12,7 @@ Related documentation: [README](README.md), [Architecture](ARCHITECTURE.md), [AP
 - Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
 - Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe calls, health sample uploads, health provider sync, and account export/import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, barcode values, or provider request values.
 - The first active user becomes admin.
-- Later registrations are member accounts, even when an invitation code is supplied.
+- Later registrations are member accounts and require an invitation code by default.
 - Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
 - Admin endpoints require backend-enforced admin permissions.
 - Runtime setting changes are recorded in `audit_logs`.

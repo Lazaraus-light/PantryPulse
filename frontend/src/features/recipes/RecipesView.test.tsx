@@ -204,6 +204,7 @@ describe("RecipesView editing", () => {
   it("repeats, moves, and skips planned meals", async () => {
     const user = userEvent.setup();
     apiMock.mealPlans.mockResolvedValue([plannedMeal()]);
+    const nextPlannedDate = shiftIsoDate(defaultPlannedMealDate(), 1);
 
     renderView();
 
@@ -216,7 +217,7 @@ describe("RecipesView editing", () => {
       expect(apiMock.createPlannedMeal).toHaveBeenCalledWith(
         "token-1",
         expect.objectContaining({
-          planned_date: "2026-05-22",
+          planned_date: nextPlannedDate,
           recipe_id: "recipe-1",
           serving_multiplier: 1
         })
@@ -228,7 +229,7 @@ describe("RecipesView editing", () => {
       expect(apiMock.updatePlannedMeal).toHaveBeenCalledWith(
         "token-1",
         "plan-1",
-        expect.objectContaining({ planned_date: "2026-05-22" })
+        expect.objectContaining({ planned_date: nextPlannedDate })
       );
     });
 
@@ -245,6 +246,7 @@ describe("RecipesView editing", () => {
   it("edits planned meal details inline", async () => {
     const user = userEvent.setup();
     apiMock.mealPlans.mockResolvedValue([plannedMeal({ notes: "Prep salad" })]);
+    const plannedDate = defaultPlannedMealDate();
 
     renderView();
 
@@ -270,7 +272,7 @@ describe("RecipesView editing", () => {
         "token-1",
         "plan-1",
         expect.objectContaining({
-          planned_date: "2026-05-21",
+          planned_date: plannedDate,
           meal_type: "lunch",
           serving_multiplier: 1.5,
           notes: "Pack for work"
@@ -426,10 +428,11 @@ function recipe(overrides: Partial<Recipe> = {}): Recipe {
 }
 
 function plannedMeal(overrides: Partial<PlannedMeal> = {}): PlannedMeal {
+  const plannedDate = defaultPlannedMealDate();
   return {
     id: "plan-1",
     household_id: null,
-    planned_date: "2026-05-21",
+    planned_date: plannedDate,
     meal_type: "dinner",
     food_id: null,
     recipe_id: "recipe-1",
@@ -442,10 +445,32 @@ function plannedMeal(overrides: Partial<PlannedMeal> = {}): PlannedMeal {
     carbs_g: 35,
     fat_g: 12,
     fiber_g: 4,
-    created_at: "2026-05-21T00:00:00Z",
-    updated_at: "2026-05-21T00:00:00Z",
+    created_at: `${plannedDate}T00:00:00Z`,
+    updated_at: `${plannedDate}T00:00:00Z`,
     ...overrides
   };
+}
+
+function defaultPlannedMealDate() {
+  return shiftIsoDate(weekStartFor(todayIso()), 1);
+}
+
+function todayIso() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function weekStartFor(date: string) {
+  const value = new Date(`${date}T12:00:00`);
+  const day = value.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  value.setDate(value.getDate() + diff);
+  return value.toISOString().slice(0, 10);
+}
+
+function shiftIsoDate(date: string, days: number) {
+  const value = new Date(`${date}T12:00:00`);
+  value.setDate(value.getDate() + days);
+  return value.toISOString().slice(0, 10);
 }
 
 function recipeLeftover(overrides: Partial<RecipeLeftover> = {}): RecipeLeftover {
