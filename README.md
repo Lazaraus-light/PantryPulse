@@ -41,7 +41,7 @@ Start here, then move into the document that matches the task:
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Frontend/backend structure, data model, encryption boundaries, provider architecture, and privacy defaults. |
 | [SECURITY.md](SECURITY.md) | Security model, encrypted-at-rest data classes, operator requirements, known gaps, and privacy guardrails. |
 | [DOCKER.md](DOCKER.md) | Docker Compose services, environment variables, build/run commands, and container TLS behavior. |
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Production checklist, TLS/reverse proxy setup, Raspberry Pi notes, and database backup/restore. |
+| [DEPLOYMENT.md](DEPLOYMENT.md) | Automated Docker deployment scripts, production checklist, TLS/reverse proxy setup, Raspberry Pi notes, and database backup/restore. |
 | [deploy/k3s/README.md](deploy/k3s/README.md) | k3s/Kubernetes manifest setup, image build/import flow, Traefik ingress, TLS, rollout checks, and backup commands. |
 | [PROGRESS.md](PROGRESS.md) | Current implementation status, completed phases, API/database changes, verification history, and known issues. |
 | [CHANGELOG.md](CHANGELOG.md) | User-facing and engineering change summary. |
@@ -51,6 +51,8 @@ Start here, then move into the document that matches the task:
 | [mobile/ios-apple-health-bridge/README.md](mobile/ios-apple-health-bridge/README.md) | iOS Apple HealthKit bridge requirements, build flow, pairing payload, upload mapping, and privacy notes. |
 
 ## Quick Start With Docker
+
+For an automated host setup and Docker deployment, see [Automated Docker Deployment](DEPLOYMENT.md#automated-docker-deployment).
 
 1. Copy the environment template:
 
