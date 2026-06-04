@@ -71,6 +71,22 @@ The scripts check for Git and Docker Compose. On macOS they use Homebrew and Doc
 
 When `.env` does not exist, the scripts copy `.env.example`, generate local production secrets, keep registration invite-only, and set `NGINX_SERVER_NAME` from `--host` or `-HostName`. Existing `.env` files are reused and secrets are not rotated.
 
+## Env And Compose Helper
+
+Use [scripts/create-env-and-compose.sh](scripts/create-env-and-compose.sh) when Docker is already installed and the repository is already checked out. This helper is separate from the full deployment scripts: it does not install dependencies, clone from GitHub, or run `git pull`.
+
+```sh
+./scripts/create-env-and-compose.sh
+```
+
+Set the public host while creating or updating `.env`:
+
+```sh
+./scripts/create-env-and-compose.sh --host pantrypulse.example.com
+```
+
+The helper copies `.env.example` when `.env` is missing, replaces default placeholder secrets with generated values, keeps invite-only registration defaults, runs `docker compose up --build -d`, and checks the local backend/frontend health endpoints. Existing non-placeholder secrets are preserved.
+
 ## Docker Compose Deployment
 
 ```sh
@@ -122,6 +138,26 @@ The frontend listens on HTTPS port `3443`; HTTP port `3000` redirects to HTTPS. 
 ## k3s Deployment
 
 k3s manifests live in [deploy/k3s](deploy/k3s/README.md). The manifest expects prebuilt backend and frontend images, creates a PostgreSQL `StatefulSet` with a PVC, runs backend/frontend deployments, and exposes the frontend through a Traefik-compatible `Ingress`.
+
+For an existing k3s/Kubernetes cluster with backend/frontend images already built and pushed or imported, use the env-and-apply helper:
+
+```sh
+./scripts/create-env-and-k3s.sh \
+  --host pantrypulse.example.com \
+  --backend-image ghcr.io/your-org/pantrypulse-backend:beta \
+  --frontend-image ghcr.io/your-org/pantrypulse-frontend:beta
+```
+
+For a single-node k3s install with locally imported images:
+
+```sh
+./scripts/create-env-and-k3s.sh \
+  --host pantrypulse.local \
+  --backend-image pantrypulse-backend:beta \
+  --frontend-image pantrypulse-frontend:beta
+```
+
+The helper creates or updates `.env.k3s`, generates missing production secrets, keeps invite-only registration defaults, renders [deploy/k3s/pantrypulse.yaml](deploy/k3s/pantrypulse.yaml), applies it with `kubectl`, waits for rollout, and lists pods/services/ingress. It does not install k3s/kubectl and does not build or push images.
 
 Build and push images to a registry:
 

@@ -55,6 +55,8 @@ Compose defaults registration to `REGISTRATION_MODE=first_user_then_invite` and 
 
 For a cross-platform script that installs/checks host prerequisites, prepares `.env`, builds images, and starts the stack, see [Automated Docker Deployment](DEPLOYMENT.md#automated-docker-deployment).
 
+For an already prepared host and checkout, [scripts/create-env-and-compose.sh](scripts/create-env-and-compose.sh) creates/populates `.env` and runs Docker Compose without dependency installation or Git operations.
+
 Manual build:
 
 The backend image uses `rust:bookworm` for compatibility with current Rust dependency editions.

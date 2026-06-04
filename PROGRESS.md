@@ -47,6 +47,8 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Added goal-aware Today guidance derived from daily meal totals, active goals, pantry expiry context, and recipe suggestions.
 - Added k3s/Kubernetes deployment manifests and operator notes for PostgreSQL persistence, backend/frontend workloads, Traefik ingress, TLS, rollout checks, and backups.
 - Added cross-platform Docker deployment scripts for macOS, Linux, and Windows with dependency checks/installs, optional GitHub clone/pull, generated invite-only `.env` defaults, Compose build/start, and health checks.
+- Added a separate existing-checkout `.env` and Docker Compose helper script, and forwarded ALTCHA/rate-limit environment values from Compose into the backend container.
+- Added a separate existing-cluster `.env.k3s` helper script that renders and applies the k3s manifest from generated secrets, configured images, ingress host, TLS secret, namespace, and storage settings.
 - Added backend authorization tests proving another authenticated user cannot update, log, or delete a user's planned meals or leftovers.
 - Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
 - Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
@@ -108,6 +110,8 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Backend account-import sanitization unit tests for visibility, status, and leftover storage values pass in Docker; host-shell Cargo remains unavailable.
 - `git diff --check` passes.
 - `bash -n scripts/deploy-docker.sh` passes after adding the automated Docker deployment script; PowerShell syntax could not be checked locally because no `pwsh` or `powershell` executable is installed on this host.
+- `bash -n scripts/create-env-and-compose.sh` and `scripts/create-env-and-compose.sh --help` pass after adding the separate `.env` and Compose helper.
+- `bash -n scripts/create-env-and-k3s.sh` and `scripts/create-env-and-k3s.sh --help` pass after adding the separate `.env.k3s` render/apply helper.
 - `docker compose up -d --build` rebuilds and starts Postgres, backend, and frontend.
 - `curl http://127.0.0.1:8080/api/health/live` returns `{"status":"ok"}`.
 - `curl http://127.0.0.1:8080/api/auth/altcha` returns an ALTCHA challenge.

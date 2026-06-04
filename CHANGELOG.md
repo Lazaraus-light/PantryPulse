@@ -27,6 +27,8 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Pr
 - Added goal-aware Today guidance with remaining macro balances, pantry expiry context, and compact recipe fits.
 - Added k3s/Kubernetes deployment manifests with PostgreSQL persistence, backend/frontend deployments, Traefik ingress, and operator notes.
 - Added cross-platform Docker deployment scripts for macOS, Linux, and Windows that can install/check host prerequisites, clone from GitHub when needed, generate invite-only production `.env` defaults, build images, and start the Compose stack.
+- Added a separate `.env` and Compose helper script for existing checkouts, and forwarded ALTCHA/rate-limit environment values through Docker Compose.
+- Added a separate `.env.k3s` helper script that renders and applies the k3s manifest from generated secrets, image names, ingress host, TLS secret, namespace, and storage settings.
 - Clarified recipe cards with explicit `kcal per serving` copy and live calorie estimates for selected log servings.
 - Streamlined the Recipes view with a primary recipe book, collapsed create/import tools, per-serving calorie estimates, and selected-serving shopping-list actions.
 - Split the Recipes screen into planner, leftovers, recipe card/suggestion, draft-field, type, and helper modules while preserving existing recipe, meal-planning, leftover, import, and shopping handoff behavior.

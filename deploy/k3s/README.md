@@ -14,6 +14,30 @@ The manifest does not build images. Build and push the backend/frontend images f
 
 - [pantrypulse.yaml](pantrypulse.yaml) - namespace, secrets, config, Postgres, backend, frontend, services, and ingress.
 
+## Env And Deploy Helper
+
+Use [scripts/create-env-and-k3s.sh](../../scripts/create-env-and-k3s.sh) when the backend and frontend images are already available to the cluster. The helper creates or updates `.env.k3s`, generates missing production secrets, keeps invite-only registration defaults, renders this manifest with the configured host/images/TLS secret, applies it with `kubectl`, waits for rollout, and lists the resulting resources.
+
+Registry image example:
+
+```sh
+./scripts/create-env-and-k3s.sh \
+  --host pantrypulse.example.com \
+  --backend-image ghcr.io/your-org/pantrypulse-backend:beta \
+  --frontend-image ghcr.io/your-org/pantrypulse-frontend:beta
+```
+
+Single-node imported-image example:
+
+```sh
+./scripts/create-env-and-k3s.sh \
+  --host pantrypulse.local \
+  --backend-image pantrypulse-backend:beta \
+  --frontend-image pantrypulse-frontend:beta
+```
+
+The helper does not install k3s/kubectl and does not build or push images. Use `--render-only /path/to/pantrypulse-rendered.yaml` to inspect the rendered manifest without applying it.
+
 ## Required Edits
 
 Before applying the manifest, edit [pantrypulse.yaml](pantrypulse.yaml):
