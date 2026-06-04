@@ -1,6 +1,6 @@
 # Docker
 
-Related documentation: [README](README.md), [Deployment](DEPLOYMENT.md), [Security](SECURITY.md), [Architecture](ARCHITECTURE.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Deployment](DEPLOYMENT.md), [Security](SECURITY.md), [Architecture](ARCHITECTURE.md).
 
 ## Compose Services
 
@@ -66,6 +66,8 @@ docker compose up
 ```
 
 The frontend is available at `https://localhost:3443`; `http://localhost:3000` redirects to HTTPS. The image includes a self-signed localhost certificate for development. Mount a real certificate at `/etc/nginx/certs/fullchain.pem` and `/etc/nginx/certs/privkey.pem` for production.
+
+For k3s/Kubernetes, use the same backend and frontend images but apply the manifests in [deploy/k3s](deploy/k3s/README.md). The k3s manifest mounts a Kubernetes-specific nginx template so TLS can terminate at Traefik without the Compose HTTPS redirect.
 
 ## Logs
 

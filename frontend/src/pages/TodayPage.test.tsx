@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { SetupTarget } from "../features/onboarding/SetupChecklist";
-import type { DailyHealthResponse, DailyMealsResponse, Food, Goal, PlannedMeal, RecipeLeftover, User } from "../types";
+import type { DailyGuidanceResponse, DailyHealthResponse, DailyMealsResponse, Food, Goal, PlannedMeal, RecipeLeftover, User } from "../types";
 import { TodayView } from "./TodayPage";
 
 describe("TodayView quick actions", () => {
@@ -29,6 +29,17 @@ describe("TodayView quick actions", () => {
     await actor.click(within(row as HTMLElement).getByRole("button", { name: "Log" }));
 
     expect(onLogFood).toHaveBeenCalledWith(oats, expect.any(String));
+  });
+
+  it("routes goal-aware guidance actions into the matching workflow", async () => {
+    const actor = userEvent.setup();
+    const onSetupNavigate = vi.fn();
+
+    renderToday({ onSetupNavigate });
+
+    await actor.click(screen.getByRole("button", { name: /add meal/i }));
+
+    expect(onSetupNavigate).toHaveBeenCalledWith({ screen: "add" });
   });
 
   it("logs a planned meal directly from Today", async () => {
@@ -82,6 +93,7 @@ function renderToday({
     <TodayView
       daily={daily()}
       foods={foods}
+      guidance={guidance()}
       goal={goal()}
       healthDaily={healthDaily()}
       healthProviders={[]}
@@ -106,6 +118,27 @@ function daily(): DailyMealsResponse {
     date: "2026-05-21",
     totals: { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
     meals: []
+  };
+}
+
+function guidance(): DailyGuidanceResponse {
+  return {
+    date: "2026-05-21",
+    summary: "Start the day with a protein-forward meal.",
+    totals: { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
+    calories: { consumed: 0, target: 2200, remaining: 2200, percent: 0 },
+    protein_g: { consumed: 0, target: 150, remaining: 150, percent: 0 },
+    carbs_g: { consumed: 0, target: 220, remaining: 220, percent: 0 },
+    fat_g: { consumed: 0, target: 70, remaining: 70, percent: 0 },
+    fiber_g: { consumed: 0, target: 30, remaining: 30, percent: 0 },
+    items: [{
+      title: "Start with a meal",
+      detail: "Log something with protein so the rest of the day has a clear target.",
+      tone: "accent",
+      action_label: "Add meal",
+      action_target: "add"
+    }],
+    recipes: []
   };
 }
 

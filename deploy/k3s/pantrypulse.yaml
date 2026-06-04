@@ -1,0 +1,348 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pantrypulse
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pantrypulse-secrets
+  namespace: pantrypulse
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: "replace-with-a-long-random-postgres-password"
+  JWT_SECRET: "replace-with-a-long-random-jwt-secret"
+  DATA_ENCRYPTION_KEY: "replace-with-openssl-rand-base64-32"
+  ALTCHA_HMAC_SECRET: "replace-with-a-long-random-altcha-secret"
+  ALTCHA_HMAC_KEY_SECRET: "replace-with-a-long-random-altcha-key-secret"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pantrypulse-config
+  namespace: pantrypulse
+data:
+  POSTGRES_DB: "pantrypulse"
+  POSTGRES_USER: "pantrypulse"
+  APP_MODE: "production"
+  FEDERATION_ENABLED: "false"
+  ALLOW_PUBLIC_REGISTRATION: "false"
+  REGISTRATION_MODE: "first_user_then_invite"
+  HEALTH_CONNECT_ENABLED: "true"
+  SAMSUNG_HEALTH_ENABLED: "true"
+  APPLE_HEALTH_ENABLED: "true"
+  GARMIN_ENABLED: "false"
+  OCR_ENABLED: "true"
+  AI_ASSIST_ENABLED: "false"
+  RECIPE_PROVIDERS_ENABLED: "true"
+  THEMEALDB_API_KEY: "1"
+  AI_PROVIDER_MODE: "disabled"
+  AI_PROVIDER_ENDPOINT: ""
+  BACKEND_HOST: "0.0.0.0"
+  BACKEND_PORT: "8080"
+  JWT_EXPIRATION_SECONDS: "604800"
+  RUN_MIGRATIONS: "true"
+  NGINX_SERVER_NAME: "pantrypulse.example.com"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pantrypulse-frontend-nginx
+  namespace: pantrypulse
+data:
+  default.conf.template: |
+    server {
+      listen 80;
+      server_name ${NGINX_SERVER_NAME};
+
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header Referrer-Policy "no-referrer-when-downgrade" always;
+
+      root /usr/share/nginx/html;
+      index index.html;
+
+      location /api/ {
+        proxy_pass http://backend:8080/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+      }
+
+      location / {
+        try_files $uri $uri/ /index.html;
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: pantrypulse
+spec:
+  selector:
+    app.kubernetes.io/name: pantrypulse
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: pantrypulse
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pantrypulse
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pantrypulse
+        app.kubernetes.io/component: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: pantrypulse-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: pantrypulse-config
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: POSTGRES_PASSWORD
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: pantrypulse
+spec:
+  selector:
+    app.kubernetes.io/name: pantrypulse
+    app.kubernetes.io/component: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: pantrypulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pantrypulse
+      app.kubernetes.io/component: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pantrypulse
+        app.kubernetes.io/component: backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/your-org/pantrypulse-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: pantrypulse-config
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: pantrypulse-config
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: JWT_SECRET
+            - name: DATA_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: DATA_ENCRYPTION_KEY
+            - name: ALTCHA_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: ALTCHA_HMAC_SECRET
+            - name: ALTCHA_HMAC_KEY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: ALTCHA_HMAC_KEY_SECRET
+          envFrom:
+            - configMapRef:
+                name: pantrypulse-config
+          readinessProbe:
+            httpGet:
+              path: /api/health/ready
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: pantrypulse
+spec:
+  selector:
+    app.kubernetes.io/name: pantrypulse
+    app.kubernetes.io/component: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: pantrypulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: pantrypulse
+      app.kubernetes.io/component: frontend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: pantrypulse
+        app.kubernetes.io/component: frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/your-org/pantrypulse-frontend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: NGINX_SERVER_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: pantrypulse-config
+                  key: NGINX_SERVER_NAME
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          volumeMounts:
+            - name: frontend-nginx
+              mountPath: /etc/nginx/templates/default.conf.template
+              subPath: default.conf.template
+              readOnly: true
+      volumes:
+        - name: frontend-nginx
+          configMap:
+            name: pantrypulse-frontend-nginx
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pantrypulse
+  namespace: pantrypulse
+  annotations:
+    kubernetes.io/ingress.class: traefik
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - pantrypulse.example.com
+      secretName: pantrypulse-tls
+  rules:
+    - host: pantrypulse.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http

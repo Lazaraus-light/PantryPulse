@@ -1,6 +1,6 @@
 # Security And Privacy
 
-Related documentation: [README](README.md), [Architecture](ARCHITECTURE.md), [API](API.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Architecture](ARCHITECTURE.md), [API](API.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
 
 ## Current Security Model
 
@@ -64,6 +64,8 @@ AI and OCR outputs must remain review-before-save. The system does not auto-save
 The Phase 3 draft confirmation flow enforces this by storing OCR/AI results as pending encrypted drafts and creating foods only through explicit confirmation.
 External recipe provider results follow the same review-before-save rule. The backend returns TheMealDB search/detail data transiently and stores it only when the user imports it as an encrypted local recipe.
 Recipe suggestions are computed server-side from decrypted accessible recipes, pantry items, and the user's encrypted goal payload, then returned as scores, suggested servings, and missing-ingredient summaries.
+Pantry readiness and expiring-soon responses are computed server-side from the authenticated user's accessible pantry items and return only application-level counts, reasons, next actions, and item summaries.
+Daily guidance is computed server-side from the authenticated user's own meal totals, active goal, accessible pantry context, and recipe suggestions. It returns macro balances and application-level prompts; it does not expose raw diagnostics or other users' records.
 Meal-plan shopping generation follows the same server-side privacy boundary: planned recipe records, recipes, and pantry items are decrypted only in the backend, and the resulting shopping list item payloads are encrypted before storage.
 Leftover logging uses encrypted recipe leftover snapshots and updates the encrypted remaining serving count server-side. It does not pull pantry inventory a second time because the original recipe or planned-meal logging already consumed ingredients.
 Instance-wide food sharing is admin-only; regular users can keep foods local or share them with households where they are members.

@@ -1,8 +1,8 @@
 # Deployment
 
-Related documentation: [README](README.md), [Docker](DOCKER.md), [Security](SECURITY.md), [Architecture](ARCHITECTURE.md), [API](API.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Docker](DOCKER.md), [Security](SECURITY.md), [Architecture](ARCHITECTURE.md), [API](API.md).
 
-PantryPulse is designed to run as a self-hosted Docker Compose stack. The initial deployment target is a single host with PostgreSQL, backend API, and frontend reverse proxy.
+PantryPulse is designed to run as a self-hosted Docker Compose stack. A k3s/Kubernetes manifest is also available for homelab or small-cluster deployments with PostgreSQL, backend API, frontend reverse proxy, and Traefik ingress.
 
 ## Production Checklist
 
@@ -56,6 +56,12 @@ If you terminate TLS at an external reverse proxy instead, forward HTTPS traffic
 ## Raspberry Pi Notes
 
 The Dockerfiles use standard Debian/Alpine base images that support multi-architecture builds. For production Pi deployments, build on the target device or use Docker Buildx for the correct architecture.
+
+## k3s
+
+k3s manifests live in [deploy/k3s](deploy/k3s/README.md). The manifest expects prebuilt backend and frontend images, creates a PostgreSQL `StatefulSet` with a PVC, runs backend/frontend deployments, and exposes the frontend through a Traefik-compatible `Ingress`.
+
+Before applying it, replace image names, hostnames, TLS secret names, and all secret values. Keep the backend at one replica unless migrations are moved to a separate Job or disabled after rollout.
 
 ## Backups
 

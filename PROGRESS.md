@@ -1,6 +1,6 @@
 # PantryPulse Progress
 
-Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Changelog](CHANGELOG.md), [API](API.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md).
 
 ## Account Portability, Registration ALTCHA, And Scanner Expansion
 
@@ -43,6 +43,9 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added inline editing for planned meals so date, meal type, servings, and notes can be adjusted directly from the weekly planner.
 - Added encrypted recipe leftovers with fridge/freezer/pantry storage labels, grouped leftover inventory, use-by defaults, after-log save prompts, leftover meal logging that decrements remaining servings without another pantry pull, planner/recipe save actions, and account export/import support for leftovers.
 - Grouped pantry inventory by storage location and added row-level low-stock, expiry, and depleted status indicators for faster pantry review.
+- Added pantry readiness scoring and expiring-soon prompts derived from authenticated accessible pantry items.
+- Added goal-aware Today guidance derived from daily meal totals, active goals, pantry expiry context, and recipe suggestions.
+- Added k3s/Kubernetes deployment manifests and operator notes for PostgreSQL persistence, backend/frontend workloads, Traefik ingress, TLS, rollout checks, and backups.
 - Added backend authorization tests proving another authenticated user cannot update, log, or delete a user's planned meals or leftovers.
 - Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
 - Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
@@ -53,6 +56,7 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Confirmed Apple Health should be implemented as a native iOS HealthKit bridge, not direct browser access, with scoped upload into the existing encrypted health sample API.
 - Added Apple Health as an `ios_bridge` provider with `APPLE_HEALTH_ENABLED`, Settings > Devices bridge-token support, admin provider diagnostics, and a SwiftUI HealthKit bridge app.
 - Connected project documentation through the root README documentation index and added cross-links between API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
+- Added an invite-only beta testing guide with tester setup, MVP validation, privacy, backup, bug-reporting, and release-gate checklists.
 - Updated API, architecture, security, README, changelog, and progress documentation.
 
 ### API Changes
@@ -79,6 +83,9 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 - Added `PATCH /api/leftovers/{leftover_id}`.
 - Added `DELETE /api/leftovers/{leftover_id}`.
 - Added `POST /api/leftovers/{leftover_id}/log`.
+- Added `GET /api/pantry/score`.
+- Added `GET /api/pantry/expiring-soon`.
+- Added `GET /api/guidance/today`.
 - Extended `PUT /api/goals/current` with encrypted `activity_level` and `goal_pace_kg_per_week`.
 - Added migration `0013_meal_plans.sql`.
 - Added migration `0014_recipe_leftovers.sql`.
@@ -87,6 +94,10 @@ Related documentation: [README](README.md), [Changelog](CHANGELOG.md), [API](API
 
 - `npm run build` succeeds for the frontend.
 - `npm run test` passes 38 frontend tests.
+- `docker build --target builder -t pantrypulse-backend-builder backend` succeeds after the pantry readiness endpoints.
+- `docker run --rm pantrypulse-backend-builder cargo test api::pantry::tests -- --test-threads=1` passes 3 pantry readiness and expiring-soon unit tests.
+- `docker build --target builder -t pantrypulse-backend-builder backend` succeeds after the goal-aware Today guidance API.
+- `docker run --rm pantrypulse-backend-builder cargo test api::guidance::tests -- --test-threads=1` passes 2 guidance unit tests.
 - `docker run ... cargo test api::auth::tests:: -- --test-threads=1` passes 6 backend auth tests, including the invite-only registration requirement helper.
 - `npm run build` and `npm run test` pass after the Recipes component/helper split.
 - `npm run test` passes after the Health component split and recipe planner date-stability update.

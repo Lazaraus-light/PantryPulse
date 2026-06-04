@@ -1,9 +1,9 @@
-import { Activity, CalendarDays, Copy, PackageCheck, Pencil, Plus, ScanBarcode, Utensils } from "lucide-react";
+import { Activity, CalendarDays, Copy, PackageCheck, Pencil, Plus, ScanBarcode, Sparkles, Target, Utensils } from "lucide-react";
 import { MacroRing, StatusPill } from "../components/ui";
 import { MealLogEditor, type MealLogEditPayload } from "../features/meals/MealLogEditor";
 import { SetupChecklist, type SetupTarget } from "../features/onboarding/SetupChecklist";
 import { useState } from "react";
-import type { DailyHealthResponse, DailyMealsResponse, Food, Goal, HealthProvider, Household, MealLog, PlannedMeal, RecipeLeftover, User } from "../types";
+import type { DailyGuidanceResponse, DailyHealthResponse, DailyMealsResponse, Food, Goal, GuidanceItem, HealthProvider, Household, MealLog, PlannedMeal, RecipeLeftover, User } from "../types";
 import { confirmAction } from "../utils/confirm";
 import { formatTime, round } from "../utils/format";
 import { macroPercentsFromGoal } from "../utils/macros";
@@ -11,6 +11,7 @@ import { macroPercentsFromGoal } from "../utils/macros";
 export function TodayView({
   daily,
   foods,
+  guidance,
   goal,
   healthDaily,
   healthProviders,
@@ -29,6 +30,7 @@ export function TodayView({
 }: {
   daily: DailyMealsResponse;
   foods: Food[];
+  guidance: DailyGuidanceResponse;
   goal: Goal;
   healthDaily: DailyHealthResponse;
   healthProviders: HealthProvider[];
@@ -67,6 +69,11 @@ export function TodayView({
         healthProviders={healthProviders}
         households={households}
         user={user}
+        onNavigate={onSetupNavigate}
+      />
+
+      <TodayGuidancePanel
+        guidance={guidance}
         onNavigate={onSetupNavigate}
       />
 
@@ -193,6 +200,113 @@ export function TodayView({
       </section>
     </section>
   );
+}
+
+function TodayGuidancePanel({
+  guidance,
+  onNavigate
+}: {
+  guidance: DailyGuidanceResponse;
+  onNavigate: (target: SetupTarget) => void;
+}) {
+  const items = guidance.items.slice(0, 3);
+  const recipes = guidance.recipes.slice(0, 2);
+
+  return (
+    <section className="panel today-guidance-panel">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">Today</p>
+          <h2>What fits today?</h2>
+        </div>
+        <StatusPill label={guidance.date} tone="neutral" icon={<Sparkles size={14} />} />
+      </div>
+      <p className="today-guidance-summary">{guidance.summary || "Log a meal to unlock today's guidance."}</p>
+      <div className="guidance-balance-grid">
+        <article>
+          <span>Calories left</span>
+          <strong>{round(guidance.calories.remaining)}</strong>
+          <small>{round(guidance.calories.percent)}% used</small>
+        </article>
+        <article>
+          <span>Protein left</span>
+          <strong>{round(guidance.protein_g.remaining)} g</strong>
+          <small>{round(guidance.protein_g.percent)}% used</small>
+        </article>
+      </div>
+      {items.length ? (
+        <div className="guidance-item-list">
+          {items.map((item) => (
+            <GuidanceItemRow
+              item={item}
+              key={`${item.title}-${item.detail}`}
+              onNavigate={() => onNavigate(guidanceTarget(item.action_target))}
+            />
+          ))}
+        </div>
+      ) : null}
+      {recipes.length ? (
+        <div className="guidance-recipe-list">
+          {recipes.map((recipe) => (
+            <article className="guidance-recipe-row" key={recipe.recipe_id}>
+              <div>
+                <strong>{recipe.title}</strong>
+                <span>{round(recipe.calories)} kcal · {round(recipe.protein_g)} g protein · {recipe.missing_ingredient_count} missing</span>
+              </div>
+              <button className="secondary-button compact-button" type="button" onClick={() => onNavigate({ screen: "settings", tab: "recipes" })}>
+                <Utensils size={15} />
+                Recipes
+              </button>
+            </article>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function GuidanceItemRow({
+  item,
+  onNavigate
+}: {
+  item: GuidanceItem;
+  onNavigate: () => void;
+}) {
+  return (
+    <article className="guidance-item-row">
+      <Target size={17} />
+      <div>
+        <StatusPill label={item.title} tone={statusTone(item.tone)} />
+        <span>{item.detail}</span>
+      </div>
+      <button className="secondary-button compact-button" type="button" onClick={onNavigate}>
+        {item.action_label}
+      </button>
+    </article>
+  );
+}
+
+function statusTone(tone: string): "good" | "warn" | "neutral" | "accent" {
+  if (tone === "good" || tone === "warn" || tone === "neutral" || tone === "accent") {
+    return tone;
+  }
+  return "neutral";
+}
+
+function guidanceTarget(target: string): SetupTarget {
+  if (target === "recipes") {
+    return { screen: "settings", tab: "recipes" };
+  }
+  if (target === "pantry") {
+    return { screen: "settings", tab: "pantry" };
+  }
+  if (target === "goals") {
+    return { screen: "settings", tab: "goals" };
+  }
+  if (target === "health") {
+    return { screen: "health" };
+  }
+  return { screen: "add" };
 }
 
 function TodayPlanPanel({

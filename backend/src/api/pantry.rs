@@ -1,11 +1,12 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     routing::get,
     Json, Router,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use std::collections::HashSet;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
@@ -18,6 +19,8 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_pantry_items).post(create_pantry_item))
+        .route("/score", get(pantry_score))
+        .route("/expiring-soon", get(expiring_soon_pantry_items))
         .route(
             "/:item_id",
             get(get_pantry_item)
@@ -25,6 +28,9 @@ pub fn router() -> Router<AppState> {
                 .delete(delete_pantry_item),
         )
 }
+
+const EXPIRING_SOON_DAYS: i64 = 7;
+const MAX_EXPIRING_SOON_DAYS: i64 = 30;
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 pub struct CreatePantryItemRequest {
@@ -72,6 +78,39 @@ pub struct PantryItemDto {
     pub is_low_stock: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct PantryScoreReasonDto {
+    pub label: String,
+    pub detail: String,
+    pub tone: String,
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct PantryScoreResponse {
+    pub score: i32,
+    pub status: String,
+    pub active_item_count: usize,
+    pub low_stock_count: usize,
+    pub expiring_soon_count: usize,
+    pub expired_count: usize,
+    pub missing_expiry_count: usize,
+    pub storage_location_count: usize,
+    pub reasons: Vec<PantryScoreReasonDto>,
+    pub next_actions: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ExpiringPantryItemDto {
+    pub item: PantryItemDto,
+    pub days_until_expiry: i64,
+    pub urgency: String,
+}
+
+#[derive(Clone, Debug, Deserialize, IntoParams, ToSchema)]
+pub struct ExpiringSoonQuery {
+    pub days: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -178,6 +217,49 @@ pub async fn list_pantry_items(
     Ok(Json(accessible_pantry_items_for_user(&state, auth.user.id).await?))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/pantry/score",
+    tag = "pantry",
+    responses((status = 200, body = PantryScoreResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn pantry_score(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<PantryScoreResponse>, AppError> {
+    let items = accessible_pantry_items_for_user(&state, auth.user.id).await?;
+    Ok(Json(pantry_score_from_items(
+        &items,
+        Utc::now().date_naive(),
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/pantry/expiring-soon",
+    tag = "pantry",
+    params(ExpiringSoonQuery),
+    responses((status = 200, body = [ExpiringPantryItemDto]), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn expiring_soon_pantry_items(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Query(query): Query<ExpiringSoonQuery>,
+) -> Result<Json<Vec<ExpiringPantryItemDto>>, AppError> {
+    let items = accessible_pantry_items_for_user(&state, auth.user.id).await?;
+    let days = query
+        .days
+        .unwrap_or(EXPIRING_SOON_DAYS)
+        .clamp(1, MAX_EXPIRING_SOON_DAYS);
+    Ok(Json(expiring_pantry_items_from_items(
+        &items,
+        Utc::now().date_naive(),
+        days,
+    )))
+}
+
 pub async fn accessible_pantry_items_for_user(
     state: &AppState,
     user_id: Uuid,
@@ -217,6 +299,183 @@ pub async fn pantry_availability_for_needs(
         .iter()
         .map(|need| pantry_availability_from_items(&items, need, 1.0))
         .collect())
+}
+
+fn pantry_score_from_items(items: &[PantryItemDto], today: NaiveDate) -> PantryScoreResponse {
+    let active_items = items
+        .iter()
+        .filter(|item| item.status == "active")
+        .collect::<Vec<_>>();
+    let active_item_count = active_items.len();
+    let mut reasons = Vec::new();
+    let mut next_actions = Vec::new();
+
+    if active_item_count == 0 {
+        reasons.push(PantryScoreReasonDto {
+            label: "No active pantry items".to_string(),
+            detail: "Add a few staples or scan items after shopping.".to_string(),
+            tone: "warn".to_string(),
+        });
+        next_actions.push("Add pantry staples, then set locations and use-by dates.".to_string());
+        return PantryScoreResponse {
+            score: 0,
+            status: "empty".to_string(),
+            active_item_count,
+            low_stock_count: 0,
+            expiring_soon_count: 0,
+            expired_count: 0,
+            missing_expiry_count: 0,
+            storage_location_count: 0,
+            reasons,
+            next_actions,
+        };
+    }
+
+    let low_stock_count = active_items.iter().filter(|item| item.is_low_stock).count();
+    let expired_count = active_items
+        .iter()
+        .filter(|item| item.expires_on.is_some_and(|date| date < today))
+        .count();
+    let expiring_soon_count = active_items
+        .iter()
+        .filter(|item| {
+            item.expires_on
+                .is_some_and(|date| {
+                    let days = days_until_date(date, today);
+                    (0..=EXPIRING_SOON_DAYS).contains(&days)
+                })
+        })
+        .count();
+    let missing_expiry_count = active_items
+        .iter()
+        .filter(|item| item.expires_on.is_none())
+        .count();
+    let storage_location_count = active_items
+        .iter()
+        .filter_map(|item| item.storage_location.as_deref())
+        .map(normalized_name)
+        .filter(|location| !location.is_empty())
+        .collect::<HashSet<_>>()
+        .len();
+
+    let mut score = 100_i32;
+    score -= ((expired_count as i32) * 18).min(35);
+    score -= ((expiring_soon_count as i32) * 7).min(25);
+    score -= ((low_stock_count as i32) * 8).min(25);
+
+    let missing_expiry_ratio = missing_expiry_count as f64 / active_item_count as f64;
+    if missing_expiry_ratio >= 0.75 {
+        score -= 12;
+    } else if missing_expiry_ratio >= 0.4 {
+        score -= 6;
+    }
+    if storage_location_count == 0 {
+        score -= 8;
+    }
+    if active_item_count < 5 {
+        score -= 5;
+    }
+    score = score.clamp(0, 100);
+
+    if expired_count > 0 {
+        reasons.push(PantryScoreReasonDto {
+            label: "Expired items".to_string(),
+            detail: format!("{expired_count} active item(s) are past their use-by date."),
+            tone: "warn".to_string(),
+        });
+        next_actions.push("Remove expired items or use safe items first.".to_string());
+    }
+    if expiring_soon_count > 0 {
+        reasons.push(PantryScoreReasonDto {
+            label: "Use soon".to_string(),
+            detail: format!("{expiring_soon_count} item(s) expire within 7 days."),
+            tone: "warn".to_string(),
+        });
+        next_actions.push("Plan meals around pantry items expiring this week.".to_string());
+    }
+    if low_stock_count > 0 {
+        reasons.push(PantryScoreReasonDto {
+            label: "Low stock".to_string(),
+            detail: format!("{low_stock_count} item(s) are at or below their low-stock threshold."),
+            tone: "warn".to_string(),
+        });
+        next_actions.push("Move needed staples into Shopping before the next shop.".to_string());
+    }
+    if missing_expiry_ratio >= 0.4 {
+        reasons.push(PantryScoreReasonDto {
+            label: "Missing dates".to_string(),
+            detail: format!("{missing_expiry_count} item(s) do not have use-by dates."),
+            tone: "neutral".to_string(),
+        });
+        next_actions.push("Add use-by dates to refrigerated or opened items.".to_string());
+    }
+    if storage_location_count == 0 {
+        reasons.push(PantryScoreReasonDto {
+            label: "No locations".to_string(),
+            detail: "Locations make fridge, freezer, and pantry review faster.".to_string(),
+            tone: "neutral".to_string(),
+        });
+        next_actions.push("Add storage locations for active pantry items.".to_string());
+    }
+    if active_item_count < 5 {
+        reasons.push(PantryScoreReasonDto {
+            label: "Light pantry".to_string(),
+            detail: "A few more staples will improve recipe and shopping suggestions.".to_string(),
+            tone: "neutral".to_string(),
+        });
+    }
+    if reasons.is_empty() {
+        reasons.push(PantryScoreReasonDto {
+            label: "Ready to cook".to_string(),
+            detail: "Pantry stock, locations, and use-by dates look healthy.".to_string(),
+            tone: "good".to_string(),
+        });
+        next_actions.push("Use pantry-ready recipes or plan meals for the week.".to_string());
+    }
+
+    PantryScoreResponse {
+        score,
+        status: pantry_score_status(score).to_string(),
+        active_item_count,
+        low_stock_count,
+        expiring_soon_count,
+        expired_count,
+        missing_expiry_count,
+        storage_location_count,
+        reasons,
+        next_actions,
+    }
+}
+
+pub(crate) fn expiring_pantry_items_from_items(
+    items: &[PantryItemDto],
+    today: NaiveDate,
+    days: i64,
+) -> Vec<ExpiringPantryItemDto> {
+    let cutoff = today + Duration::days(days);
+    let mut expiring_items = items
+        .iter()
+        .filter(|item| item.status == "active")
+        .filter_map(|item| {
+            let expires_on = item.expires_on?;
+            if expires_on > cutoff {
+                return None;
+            }
+            let days_until_expiry = days_until_date(expires_on, today);
+            Some(ExpiringPantryItemDto {
+                item: item.clone(),
+                days_until_expiry,
+                urgency: pantry_expiry_urgency(days_until_expiry).to_string(),
+            })
+        })
+        .collect::<Vec<_>>();
+
+    expiring_items.sort_by(|left, right| {
+        left.days_until_expiry
+            .cmp(&right.days_until_expiry)
+            .then_with(|| left.item.name.cmp(&right.item.name))
+    });
+    expiring_items
 }
 
 pub async fn consume_pantry_for_user(
@@ -660,6 +919,36 @@ fn units_compatible(left: Option<&str>, right: Option<&str>) -> bool {
     }
 }
 
+fn days_until_date(date: NaiveDate, today: NaiveDate) -> i64 {
+    date.signed_duration_since(today).num_days()
+}
+
+fn pantry_expiry_urgency(days_until_expiry: i64) -> &'static str {
+    if days_until_expiry < 0 {
+        "expired"
+    } else if days_until_expiry == 0 {
+        "today"
+    } else if days_until_expiry <= 2 {
+        "urgent"
+    } else if days_until_expiry <= EXPIRING_SOON_DAYS {
+        "soon"
+    } else {
+        "upcoming"
+    }
+}
+
+fn pantry_score_status(score: i32) -> &'static str {
+    if score >= 85 {
+        "ready"
+    } else if score >= 65 {
+        "watch"
+    } else if score >= 40 {
+        "needs_attention"
+    } else {
+        "restock"
+    }
+}
+
 async fn ensure_item_access(
     state: &AppState,
     user_id: Uuid,
@@ -775,4 +1064,93 @@ fn valid_quantity(value: Option<f64>, label: &str) -> Result<Option<f64>, AppErr
         }
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 6, day).expect("valid test date")
+    }
+
+    fn pantry_item(
+        name: &str,
+        quantity: Option<f64>,
+        low_stock_threshold: Option<f64>,
+        expires_on: Option<NaiveDate>,
+        storage_location: Option<&str>,
+        status: &str,
+    ) -> PantryItemDto {
+        let now = Utc::now();
+        let is_low_stock = match (quantity, low_stock_threshold) {
+            (Some(quantity), Some(threshold)) => quantity <= threshold,
+            _ => false,
+        };
+
+        PantryItemDto {
+            id: Uuid::new_v4(),
+            household_id: None,
+            food_id: None,
+            name: name.to_string(),
+            quantity,
+            quantity_unit: Some("serving".to_string()),
+            storage_location: storage_location.map(ToOwned::to_owned),
+            low_stock_threshold,
+            expires_on,
+            visibility: "private".to_string(),
+            status: status.to_string(),
+            notes: None,
+            is_low_stock,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn pantry_score_is_empty_without_active_items() {
+        let score = pantry_score_from_items(&[], date(2));
+
+        assert_eq!(score.score, 0);
+        assert_eq!(score.status, "empty");
+        assert_eq!(score.active_item_count, 0);
+        assert_eq!(score.reasons[0].label, "No active pantry items");
+    }
+
+    #[test]
+    fn pantry_score_penalizes_expired_expiring_and_low_stock_items() {
+        let items = vec![
+            pantry_item("Yogurt", Some(1.0), Some(2.0), Some(date(1)), Some("fridge"), "active"),
+            pantry_item("Spinach", Some(1.0), None, Some(date(4)), Some("fridge"), "active"),
+            pantry_item("Rice", Some(10.0), Some(2.0), None, Some("pantry"), "active"),
+            pantry_item("Archived oats", Some(1.0), Some(2.0), Some(date(1)), Some("pantry"), "archived"),
+        ];
+
+        let score = pantry_score_from_items(&items, date(2));
+
+        assert_eq!(score.active_item_count, 3);
+        assert_eq!(score.expired_count, 1);
+        assert_eq!(score.expiring_soon_count, 1);
+        assert_eq!(score.low_stock_count, 1);
+        assert!(score.score < 75);
+        assert!(score.next_actions.iter().any(|action| action.contains("expiring this week")));
+    }
+
+    #[test]
+    fn expiring_items_include_expired_and_active_items_in_date_order() {
+        let items = vec![
+            pantry_item("Later", Some(1.0), None, Some(date(20)), Some("pantry"), "active"),
+            pantry_item("Today", Some(1.0), None, Some(date(2)), Some("fridge"), "active"),
+            pantry_item("Expired", Some(1.0), None, Some(date(1)), Some("fridge"), "active"),
+            pantry_item("Archived", Some(1.0), None, Some(date(1)), Some("pantry"), "archived"),
+        ];
+
+        let expiring = expiring_pantry_items_from_items(&items, date(2), 7);
+
+        assert_eq!(expiring.len(), 2);
+        assert_eq!(expiring[0].item.name, "Expired");
+        assert_eq!(expiring[0].urgency, "expired");
+        assert_eq!(expiring[1].item.name, "Today");
+        assert_eq!(expiring[1].urgency, "today");
+    }
 }

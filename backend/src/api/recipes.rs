@@ -337,13 +337,23 @@ pub async fn suggest_recipes(
     State(state): State<AppState>,
     auth: AuthenticatedUser,
 ) -> Result<Json<Vec<RecipeSuggestionDto>>, AppError> {
-    let goal = ensure_goal(&state, auth.user.id).await?;
-    let pantry_items = accessible_pantry_items_for_user(&state, auth.user.id).await?;
-    let rows = accessible_recipe_records(&state, auth.user.id, 100).await?;
+    Ok(Json(
+        recipe_suggestions_for_user(&state, auth.user.id, 8).await?,
+    ))
+}
+
+pub async fn recipe_suggestions_for_user(
+    state: &AppState,
+    user_id: Uuid,
+    limit: usize,
+) -> Result<Vec<RecipeSuggestionDto>, AppError> {
+    let goal = ensure_goal(state, user_id).await?;
+    let pantry_items = accessible_pantry_items_for_user(state, user_id).await?;
+    let rows = accessible_recipe_records(state, user_id, 100).await?;
     let mut suggestions = Vec::with_capacity(rows.len());
 
     for row in rows {
-        suggestions.push(recipe_suggestion_for_record(&state, &pantry_items, &goal, row)?);
+        suggestions.push(recipe_suggestion_for_record(state, &pantry_items, &goal, row)?);
     }
 
     suggestions.sort_by(|left, right| {
@@ -352,9 +362,9 @@ pub async fn suggest_recipes(
             .partial_cmp(&left.total_score)
             .unwrap_or(Ordering::Equal)
     });
-    suggestions.truncate(8);
+    suggestions.truncate(limit);
 
-    Ok(Json(suggestions))
+    Ok(suggestions)
 }
 
 #[utoipa::path(

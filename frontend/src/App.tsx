@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { emptyDaily, emptyHealth, defaultGoal } from "./features/app/defaults";
+import { emptyDaily, emptyGuidance, emptyHealth, defaultGoal } from "./features/app/defaults";
 import { AddSheet } from "./features/add/AddSheet";
 import { HealthView } from "./features/health/HealthView";
 import { AppLayout } from "./layouts/AppLayout";
@@ -13,6 +13,7 @@ import type {
   AdminProviderStatus,
   AdminSettings,
   AiStatus,
+  DailyGuidanceResponse,
   DailyHealthResponse,
   DailyMealsResponse,
   ExternalRecipeProvider,
@@ -38,6 +39,7 @@ export default function App() {
   const [diaryDate, setDiaryDate] = useState(todayIso());
   const [addLogDate, setAddLogDate] = useState(todayIso());
   const [daily, setDaily] = useState<DailyMealsResponse>(emptyDaily);
+  const [guidance, setGuidance] = useState<DailyGuidanceResponse>(emptyGuidance);
   const [goal, setGoal] = useState<Goal>(defaultGoal);
   const [foods, setFoods] = useState<Food[]>([]);
   const [healthDaily, setHealthDaily] = useState<DailyHealthResponse>(emptyHealth);
@@ -112,14 +114,16 @@ export default function App() {
     setLoading(true);
     try {
       const today = todayIso();
-      const [dailyMeals, currentGoal, foodList, todayPlannedMeals, leftoverList] = await Promise.all([
+      const [dailyMeals, todayGuidance, currentGoal, foodList, todayPlannedMeals, leftoverList] = await Promise.all([
         api.dailyMeals(token),
+        api.todayGuidance(token),
         api.getGoal(token),
         api.listFoods(token),
         api.mealPlans(token, today, today),
         api.leftovers(token)
       ]);
       setDaily(dailyMeals);
+      setGuidance(todayGuidance);
       setGoal(currentGoal);
       setFoods(foodList);
       setPlannedMeals(todayPlannedMeals);
@@ -162,6 +166,7 @@ export default function App() {
     setToken("");
     setUser(null);
     setDaily(emptyDaily);
+    setGuidance(emptyGuidance);
     setHealthDaily(emptyHealth);
     setHealthProviders([]);
     setPlannedMeals([]);
@@ -213,6 +218,7 @@ export default function App() {
         <TodayView
           daily={daily}
           foods={foods}
+          guidance={guidance}
           goal={goal}
           healthDaily={healthDaily}
           healthProviders={healthProviders}

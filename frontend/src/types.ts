@@ -240,6 +240,31 @@ export type PantryItem = {
   updated_at: string;
 };
 
+export type PantryScoreReason = {
+  label: string;
+  detail: string;
+  tone: "good" | "warn" | "neutral" | "accent" | string;
+};
+
+export type PantryScoreResponse = {
+  score: number;
+  status: string;
+  active_item_count: number;
+  low_stock_count: number;
+  expiring_soon_count: number;
+  expired_count: number;
+  missing_expiry_count: number;
+  storage_location_count: number;
+  reasons: PantryScoreReason[];
+  next_actions: string[];
+};
+
+export type ExpiringPantryItem = {
+  item: PantryItem;
+  days_until_expiry: number;
+  urgency: string;
+};
+
 export type RecipeIngredient = {
   food_id?: string | null;
   name: string;
@@ -436,6 +461,47 @@ export type DailyMealsResponse = {
   date: string;
   totals: MacroTotals;
   meals: MealLog[];
+};
+
+export type GuidanceMacroBalance = {
+  consumed: number;
+  target: number;
+  remaining: number;
+  percent: number;
+};
+
+export type GuidanceItem = {
+  title: string;
+  detail: string;
+  tone: "good" | "warn" | "neutral" | "accent" | string;
+  action_label: string;
+  action_target: string;
+};
+
+export type GuidanceRecipe = {
+  recipe_id: string;
+  title: string;
+  calories: number;
+  protein_g: number;
+  pantry_score: number;
+  goal_score: number;
+  total_score: number;
+  suggested_serving_multiplier: number;
+  missing_ingredient_count: number;
+  reason: string;
+};
+
+export type DailyGuidanceResponse = {
+  date: string;
+  summary: string;
+  totals: MacroTotals;
+  calories: GuidanceMacroBalance;
+  protein_g: GuidanceMacroBalance;
+  carbs_g: GuidanceMacroBalance;
+  fat_g: GuidanceMacroBalance;
+  fiber_g: GuidanceMacroBalance;
+  items: GuidanceItem[];
+  recipes: GuidanceRecipe[];
 };
 
 export type Goal = {

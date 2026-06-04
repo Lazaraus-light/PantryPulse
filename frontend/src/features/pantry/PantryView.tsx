@@ -2,7 +2,14 @@ import { Package, Pencil, Plus, Save, ScanBarcode, Trash2, X } from "lucide-reac
 import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
 import { api } from "../../services/api";
-import type { Food, FoodDraftPayload, Household, PantryItem } from "../../types";
+import type {
+  ExpiringPantryItem,
+  Food,
+  FoodDraftPayload,
+  Household,
+  PantryItem,
+  PantryScoreResponse
+} from "../../types";
 import { confirmAction } from "../../utils/confirm";
 import { FoodBarcodePicker } from "../add/FoodBarcodePicker";
 
@@ -46,13 +53,18 @@ export function PantryView({
   onError: (error: unknown) => void;
 }) {
   const [items, setItems] = useState<PantryItem[]>([]);
+  const [score, setScore] = useState<PantryScoreResponse | null>(null);
+  const [expiringSoon, setExpiringSoon] = useState<ExpiringPantryItem[]>([]);
   const [draft, setDraft] = useState<PantryDraft>(emptyDraft);
   const [loading, setLoading] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  const lowStockItems = useMemo(() => items.filter((item) => item.is_low_stock), [items]);
+  const lowStockItems = useMemo(
+    () => items.filter((item) => item.status === "active" && item.is_low_stock),
+    [items]
+  );
   const expiringItems = useMemo(
-    () => items.filter((item) => item.expires_on && daysUntil(item.expires_on) <= 7),
+    () => items.filter((item) => item.status === "active" && item.expires_on && daysUntil(item.expires_on) <= 7),
     [items]
   );
   const pantryGroups = useMemo(() => groupPantryItems(items), [items]);
@@ -64,11 +76,31 @@ export function PantryView({
   async function loadItems() {
     setLoading(true);
     try {
-      setItems(await api.pantryItems(token));
+      const [nextItems, nextScore, nextExpiringSoon] = await Promise.all([
+        api.pantryItems(token),
+        api.pantryScore(token),
+        api.expiringPantryItems(token, 7)
+      ]);
+      setItems(nextItems);
+      setScore(nextScore);
+      setExpiringSoon(nextExpiringSoon);
     } catch (error) {
       onError(error);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function loadReadiness() {
+    try {
+      const [nextScore, nextExpiringSoon] = await Promise.all([
+        api.pantryScore(token),
+        api.expiringPantryItems(token, 7)
+      ]);
+      setScore(nextScore);
+      setExpiringSoon(nextExpiringSoon);
+    } catch (error) {
+      onError(error);
     }
   }
 
@@ -89,6 +121,7 @@ export function PantryView({
       });
       setItems((current) => [item, ...current]);
       setDraft(emptyDraft);
+      await loadReadiness();
       await onChanged("Pantry item added.");
     } catch (error) {
       onError(error);
@@ -109,6 +142,7 @@ export function PantryView({
       notes: null
     });
     setItems((current) => [item, ...current]);
+    await loadReadiness();
     await onChanged("Scanned pantry item added.");
   }
 
@@ -121,6 +155,7 @@ export function PantryView({
     try {
       const updated = await api.updatePantryItem(token, item.id, payload);
       setItems((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+      await loadReadiness();
     } catch (error) {
       onError(error);
     }
@@ -133,6 +168,7 @@ export function PantryView({
     try {
       await api.deletePantryItem(token, itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
+      await loadReadiness();
       await onChanged("Pantry item removed.");
     } catch (error) {
       onError(error);
@@ -146,10 +182,46 @@ export function PantryView({
           <h2>Pantry</h2>
           <StatusPill label={loading ? "loading" : `${items.length} items`} tone="neutral" icon={<Package size={14} />} />
         </div>
+        <div className="pantry-readiness">
+          <div className="pantry-readiness-score">
+            <span>Readiness</span>
+            <strong>{score ? `${score.score}%` : "--"}</strong>
+            <StatusPill
+              label={score ? pantryStatusLabel(score.status) : "loading"}
+              tone={score ? pantryScoreTone(score.score) : "neutral"}
+            />
+          </div>
+          <div className="pantry-readiness-details">
+            {(score?.reasons ?? []).slice(0, 3).map((reason) => (
+              <div className="pantry-reason" key={`${reason.label}-${reason.detail}`}>
+                <StatusPill label={reason.label} tone={statusTone(reason.tone)} />
+                <span>{reason.detail}</span>
+              </div>
+            ))}
+          </div>
+        </div>
         <div className="pantry-summary">
           <StatusPill label={`${lowStockItems.length} low stock`} tone={lowStockItems.length ? "warn" : "good"} />
           <StatusPill label={`${expiringItems.length} expiring soon`} tone={expiringItems.length ? "warn" : "good"} />
+          {score ? <StatusPill label={`${score.expired_count} expired`} tone={score.expired_count ? "warn" : "good"} /> : null}
         </div>
+        {score?.next_actions.length ? (
+          <div className="pantry-next-actions">
+            {score.next_actions.slice(0, 3).map((action) => (
+              <span key={action}>{action}</span>
+            ))}
+          </div>
+        ) : null}
+        {expiringSoon.length ? (
+          <div className="pantry-expiring-soon">
+            <strong>Use soon</strong>
+            {expiringSoon.slice(0, 4).map((entry) => (
+              <span key={entry.item.id}>
+                {entry.item.name} · {formatExpiringDays(entry.days_until_expiry)}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <section className="panel">
@@ -392,6 +464,43 @@ function PantryItemRow({
       )}
     </article>
   );
+}
+
+function pantryScoreTone(score: number): "good" | "warn" | "neutral" | "accent" {
+  if (score >= 85) {
+    return "good";
+  }
+  if (score >= 65) {
+    return "accent";
+  }
+  if (score >= 40) {
+    return "warn";
+  }
+  return "warn";
+}
+
+function statusTone(tone: string): "good" | "warn" | "neutral" | "accent" {
+  if (tone === "good" || tone === "warn" || tone === "neutral" || tone === "accent") {
+    return tone;
+  }
+  return "neutral";
+}
+
+function pantryStatusLabel(status: string) {
+  return status.replace(/_/g, " ");
+}
+
+function formatExpiringDays(days: number) {
+  if (days < 0) {
+    return "expired";
+  }
+  if (days === 0) {
+    return "expires today";
+  }
+  if (days === 1) {
+    return "1 day";
+  }
+  return `${days} days`;
 }
 
 function formatPantryQuantity(value?: number | null, unit?: string | null) {

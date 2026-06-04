@@ -1,6 +1,6 @@
 # API
 
-Related documentation: [README](README.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
 
 The API is REST-first and mounted under `/api/*`. OpenAPI JSON is available at `/api/docs/openapi.json`.
 
@@ -89,6 +89,13 @@ Barcode lookup checks encrypted local/user-accessible foods first. If no local m
 
 Favorites are stored per user in `food_favorites`, so a user can pin their own foods as well as household or instance foods they can access. Favoriting does not change food visibility or encrypted food payloads.
 
+## Guidance
+
+- `GET /api/guidance/today`
+- `GET /api/guidance/today?date=YYYY-MM-DD`
+
+Daily guidance combines the authenticated user's encrypted daily meal totals, active goal, accessible pantry expiry context, and pantry/goal-aware recipe suggestions. The response returns remaining macro balances, short action prompts, and compact recipe fits for the selected date.
+
 ## Meals
 
 - `GET /api/meals/daily?date=YYYY-MM-DD`
@@ -139,12 +146,14 @@ Shopping list names, item names, quantities, and units are encrypted before stor
 ## Pantry
 
 - `GET /api/pantry`
+- `GET /api/pantry/score`
+- `GET /api/pantry/expiring-soon?days=7`
 - `POST /api/pantry`
 - `GET /api/pantry/{item_id}`
 - `PATCH /api/pantry/{item_id}`
 - `DELETE /api/pantry/{item_id}`
 
-Pantry item names, quantities, units, storage locations, low-stock thresholds, and notes are encrypted before storage. Pantry items can be private or household-visible. Household pantry items require membership and are visible to household members. Expiration dates are stored as plaintext date buckets so the app can query expiring inventory without decrypting every row.
+Pantry item names, quantities, units, storage locations, low-stock thresholds, and notes are encrypted before storage. Pantry items can be private or household-visible. Household pantry items require membership and are visible to household members. Expiration dates are stored as plaintext date buckets so the app can query expiring inventory without decrypting every row. Pantry score and expiring-soon responses are derived from the authenticated user's accessible pantry items and return readiness counts, reasons, next actions, and active items inside the selected expiry window.
 
 ## Recipes
 

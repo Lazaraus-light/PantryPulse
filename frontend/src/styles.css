@@ -774,6 +774,87 @@ textarea {
   gap: 10px;
 }
 
+.today-guidance-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.today-guidance-summary {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.guidance-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.guidance-balance-grid article {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.guidance-balance-grid span,
+.guidance-balance-grid small,
+.guidance-item-row span,
+.guidance-recipe-row span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.guidance-balance-grid strong {
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.guidance-item-list,
+.guidance-recipe-list {
+  display: grid;
+  gap: 8px;
+}
+
+.guidance-item-row,
+.guidance-recipe-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.guidance-item-row > div,
+.guidance-recipe-row > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.guidance-item-row button,
+.guidance-recipe-row button {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.guidance-recipe-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.guidance-recipe-row button {
+  grid-column: 1;
+}
+
 .today-action-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1847,6 +1928,68 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.pantry-readiness {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.pantry-readiness-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+}
+
+.pantry-readiness-score > span:first-child {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.pantry-readiness-score strong {
+  color: var(--text);
+  font-size: 32px;
+  line-height: 1;
+}
+
+.pantry-readiness-details {
+  display: grid;
+  gap: 8px;
+}
+
+.pantry-reason {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.pantry-reason > span:last-child,
+.pantry-next-actions span,
+.pantry-expiring-soon span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pantry-next-actions,
+.pantry-expiring-soon {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.pantry-expiring-soon strong {
+  color: var(--text);
+  font-size: 13px;
 }
 
 .pantry-items {

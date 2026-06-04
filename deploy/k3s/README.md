@@ -1,0 +1,129 @@
+# PantryPulse k3s Deployment
+
+This directory contains a single k3s-friendly manifest for running PantryPulse with:
+
+- PostgreSQL 16 as a `StatefulSet` with one persistent volume claim
+- Rust backend as a one-replica `Deployment`
+- React/nginx frontend as a one-replica `Deployment`
+- Traefik-compatible `Ingress`
+- Kubernetes `Secret` and `ConfigMap` objects for runtime configuration
+
+The manifest does not build images. Build and push the backend/frontend images first, or import them into the k3s node image store for a single-node homelab.
+
+## Files
+
+- [pantrypulse.yaml](pantrypulse.yaml) - namespace, secrets, config, Postgres, backend, frontend, services, and ingress.
+
+## Required Edits
+
+Before applying the manifest, edit [pantrypulse.yaml](pantrypulse.yaml):
+
+- Replace `ghcr.io/your-org/pantrypulse-backend:latest`.
+- Replace `ghcr.io/your-org/pantrypulse-frontend:latest`.
+- Replace every value in `pantrypulse-secrets`.
+- Replace `pantrypulse.example.com` in `NGINX_SERVER_NAME`, `Ingress.spec.tls.hosts`, and `Ingress.spec.rules.host`.
+- Replace `pantrypulse-tls` if your TLS secret has a different name.
+- Increase the PostgreSQL PVC size if `10Gi` is too small.
+
+Generate strong secrets:
+
+```sh
+openssl rand -hex 32
+openssl rand -base64 32
+```
+
+Use the base64 value for `DATA_ENCRYPTION_KEY`. Back it up outside the cluster. Losing it makes encrypted user data unrecoverable.
+
+## Build Images
+
+Example registry workflow:
+
+```sh
+docker build -t ghcr.io/your-org/pantrypulse-backend:beta backend
+docker build --build-arg VITE_API_BASE_URL=/api -t ghcr.io/your-org/pantrypulse-frontend:beta frontend
+docker push ghcr.io/your-org/pantrypulse-backend:beta
+docker push ghcr.io/your-org/pantrypulse-frontend:beta
+```
+
+Then update the image values in the manifest.
+
+For a single-node k3s install without a registry:
+
+```sh
+docker build -t pantrypulse-backend:beta backend
+docker build --build-arg VITE_API_BASE_URL=/api -t pantrypulse-frontend:beta frontend
+docker save pantrypulse-backend:beta -o /tmp/pantrypulse-backend.tar
+docker save pantrypulse-frontend:beta -o /tmp/pantrypulse-frontend.tar
+sudo k3s ctr images import /tmp/pantrypulse-backend.tar
+sudo k3s ctr images import /tmp/pantrypulse-frontend.tar
+```
+
+Use `pantrypulse-backend:beta` and `pantrypulse-frontend:beta` as the image values when importing locally.
+
+## TLS
+
+k3s usually ships with Traefik. The manifest expects TLS to terminate at Traefik and forwards plain HTTP to the frontend service.
+
+Create a TLS secret manually:
+
+```sh
+kubectl create namespace pantrypulse
+kubectl -n pantrypulse create secret tls pantrypulse-tls \
+  --cert=/path/to/fullchain.pem \
+  --key=/path/to/privkey.pem
+```
+
+If you use cert-manager, add your issuer annotation to the `Ingress` and keep `spec.tls.secretName: pantrypulse-tls`.
+
+The manifest mounts a k3s-specific nginx template into the frontend container so the frontend serves HTTP behind Traefik. This avoids an ingress redirect loop with the Docker Compose HTTPS template.
+
+## Deploy
+
+```sh
+kubectl apply -f deploy/k3s/pantrypulse.yaml
+kubectl -n pantrypulse rollout status statefulset/postgres
+kubectl -n pantrypulse rollout status deployment/backend
+kubectl -n pantrypulse rollout status deployment/frontend
+kubectl -n pantrypulse get pods,svc,ingress
+```
+
+Check backend health:
+
+```sh
+kubectl -n pantrypulse port-forward svc/backend 8080:8080
+curl http://127.0.0.1:8080/api/health/live
+```
+
+For local frontend testing without DNS:
+
+```sh
+kubectl -n pantrypulse port-forward svc/frontend 8088:80
+```
+
+Then open `http://127.0.0.1:8088`.
+
+## Operational Notes
+
+- Keep `backend.spec.replicas: 1` unless migrations are moved to a separate Job or disabled after rollout.
+- Registration is invite-only by default after first-user bootstrap: `REGISTRATION_MODE=first_user_then_invite` and `ALLOW_PUBLIC_REGISTRATION=false`.
+- `AI_ASSIST_ENABLED=false` keeps AI optional for beta.
+- The default k3s `local-path` storage class is fine for a single-node test instance. Use managed storage for multi-node clusters.
+- Back up `DATA_ENCRYPTION_KEY` and PostgreSQL together.
+
+## Backup And Restore
+
+Create a database backup:
+
+```sh
+kubectl -n pantrypulse exec statefulset/postgres -- \
+  pg_dump -U pantrypulse pantrypulse > pantrypulse.sql
+```
+
+Restore into a clean database:
+
+```sh
+cat pantrypulse.sql | kubectl -n pantrypulse exec -i statefulset/postgres -- \
+  psql -U pantrypulse pantrypulse
+```
+
+For account-level portability, use the app's Settings > Data export/import flow.

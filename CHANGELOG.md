@@ -1,6 +1,6 @@
 # Changelog
 
-Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architecture](ARCHITECTURE.md), [API](API.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Progress](PROGRESS.md), [Architecture](ARCHITECTURE.md), [API](API.md).
 
 ## 0.1.0 - Phase 1 Foundation
 
@@ -23,6 +23,9 @@ Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architectu
 - Added Today next-action shortcuts and one-tap favorite/recent food logging with pantry pull enabled.
 - Added encrypted weekly meal planning for foods and recipes, planned-meal logging with pantry pull, repeat/move/skip actions, consecutive-day batch planning, meal-plan shopping list generation, and account export/import support for planned meals.
 - Added encrypted recipe leftovers with fridge/freezer/pantry storage labels, grouped leftover inventory, use-by defaults, after-log save prompts, leftover logging that decrements remaining servings without pulling pantry again, and account export/import support for leftovers.
+- Added pantry readiness scoring and expiring-soon item prompts in Settings > Pantry.
+- Added goal-aware Today guidance with remaining macro balances, pantry expiry context, and compact recipe fits.
+- Added k3s/Kubernetes deployment manifests with PostgreSQL persistence, backend/frontend deployments, Traefik ingress, and operator notes.
 - Clarified recipe cards with explicit `kcal per serving` copy and live calorie estimates for selected log servings.
 - Streamlined the Recipes view with a primary recipe book, collapsed create/import tools, per-serving calorie estimates, and selected-serving shopping-list actions.
 - Split the Recipes screen into planner, leftovers, recipe card/suggestion, draft-field, type, and helper modules while preserving existing recipe, meal-planning, leftover, import, and shopping handoff behavior.
@@ -50,6 +53,7 @@ Related documentation: [README](README.md), [Progress](PROGRESS.md), [Architectu
 - Added Apple Health as an iOS bridge provider with a native SwiftUI HealthKit bridge app and scoped bridge-token pairing.
 - Added scoped, revocable health bridge tokens and Settings > Devices management with QR/payload pairing for native health bridges.
 - Added a README table of contents and documentation index with cross-links across API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
+- Added invite-only beta testing documentation covering invited-user setup, MVP validation, privacy expectations, backup reminders, bug reports, and release gates.
 - Added backend coverage for bridge token creation, expiry, revocation, provider scoping, sample writes, and non-session enforcement.
 - Cleaned up registration wording, hid role labels and the Status settings tab from normal users, and added admin-only provider status.
 - Added Playwright E2E coverage for admin/non-admin Settings visibility, admin diagnostics, and Health provider copy.

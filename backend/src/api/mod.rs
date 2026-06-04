@@ -4,6 +4,7 @@ pub mod ai;
 pub mod auth;
 pub mod federation;
 pub mod foods;
+pub mod guidance;
 pub mod goals;
 pub mod health;
 pub mod households;
@@ -69,6 +70,7 @@ use crate::{
         foods::lookup_barcode,
         foods::set_favorite,
         foods::share_food,
+        guidance::today_guidance,
         leftovers::list_leftovers,
         leftovers::create_leftover,
         leftovers::update_leftover,
@@ -86,6 +88,8 @@ use crate::{
         meals::copy_meal_log,
         meals::delete_meal_log,
         pantry::list_pantry_items,
+        pantry::pantry_score,
+        pantry::expiring_soon_pantry_items,
         pantry::create_pantry_item,
         pantry::get_pantry_item,
         pantry::update_pantry_item,
@@ -172,6 +176,11 @@ use crate::{
             foods::BarcodeLookupResponse,
             foods::FavoriteFoodRequest,
             foods::ShareFoodRequest,
+            guidance::TodayGuidanceQuery,
+            guidance::GuidanceMacroBalance,
+            guidance::GuidanceItemDto,
+            guidance::GuidanceRecipeDto,
+            guidance::DailyGuidanceResponse,
             leftovers::CreateLeftoverRequest,
             leftovers::UpdateLeftoverRequest,
             leftovers::LogLeftoverRequest,
@@ -191,6 +200,10 @@ use crate::{
             meals::DailyMealsResponse,
             meals::MacroTotals,
             pantry::PantryItemDto,
+            pantry::PantryScoreReasonDto,
+            pantry::PantryScoreResponse,
+            pantry::ExpiringPantryItemDto,
+            pantry::ExpiringSoonQuery,
             pantry::CreatePantryItemRequest,
             pantry::UpdatePantryItemRequest,
             pantry::PantryIngredientAvailability,
@@ -238,6 +251,7 @@ use crate::{
         (name = "households", description = "Household membership and sharing"),
         (name = "auth", description = "Email/password authentication"),
         (name = "foods", description = "Food search and local food creation"),
+        (name = "guidance", description = "Goal-aware daily guidance"),
         (name = "leftovers", description = "Recipe leftover tracking and leftover meal logging"),
         (name = "meal-plans", description = "Weekly meal planning and planned-meal shopping list generation"),
         (name = "meals", description = "Food logging"),
@@ -261,6 +275,7 @@ pub fn router() -> Router<AppState> {
         .nest("/api/households", households::router())
         .nest("/api/auth", auth::router())
         .nest("/api/foods", foods::router())
+        .nest("/api/guidance", guidance::router())
         .nest("/api/leftovers", leftovers::router())
         .nest("/api/meal-plans", meal_plans::router())
         .nest("/api/meals", meals::router())

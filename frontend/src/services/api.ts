@@ -8,9 +8,11 @@ import type {
   ConfirmDraftResponse,
   CreateInvitationResponse,
   CreateHealthBridgeTokenResponse,
+  DailyGuidanceResponse,
   DailyHealthResponse,
   DailyMealsResponse,
   FederationStatus,
+  ExpiringPantryItem,
   ExternalRecipeDetail,
   ExternalRecipeProvider,
   ExternalRecipeSummary,
@@ -34,6 +36,7 @@ import type {
   PlannedMealLogResponse,
   PlannedMealsShoppingListResponse,
   PantryItem,
+  PantryScoreResponse,
   RecipeLeftover,
   Recipe,
   ImportExternalRecipeResponse,
@@ -185,6 +188,12 @@ export const api = {
   dailyMeals: (token: string, date?: string) =>
     request<DailyMealsResponse>(
       `/meals/daily${date ? `?date=${encodeURIComponent(date)}` : ""}`,
+      {},
+      token
+    ),
+  todayGuidance: (token: string, date?: string) =>
+    request<DailyGuidanceResponse>(
+      `/guidance/today${date ? `?date=${encodeURIComponent(date)}` : ""}`,
       {},
       token
     ),
@@ -380,6 +389,14 @@ export const api = {
     }, token),
   pantryItems: (token: string) =>
     request<PantryItem[]>("/pantry", {}, token),
+  pantryScore: (token: string) =>
+    request<PantryScoreResponse>("/pantry/score", {}, token),
+  expiringPantryItems: (token: string, days = 7) =>
+    request<ExpiringPantryItem[]>(
+      `/pantry/expiring-soon?days=${encodeURIComponent(String(days))}`,
+      {},
+      token
+    ),
   createPantryItem: (token: string, payload: JsonBody) =>
     request<PantryItem>("/pantry", {
       method: "POST",

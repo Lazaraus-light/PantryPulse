@@ -1,10 +1,23 @@
-import type { DailyHealthResponse, DailyMealsResponse, FoodDraftPayload, Goal } from "../../types";
+import type { DailyGuidanceResponse, DailyHealthResponse, DailyMealsResponse, FoodDraftPayload, Goal } from "../../types";
 import { todayIso } from "../../utils/format";
 
 export const emptyDaily: DailyMealsResponse = {
   date: todayIso(),
   totals: { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
   meals: []
+};
+
+export const emptyGuidance: DailyGuidanceResponse = {
+  date: todayIso(),
+  summary: "",
+  totals: { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
+  calories: { consumed: 0, target: 0, remaining: 0, percent: 0 },
+  protein_g: { consumed: 0, target: 0, remaining: 0, percent: 0 },
+  carbs_g: { consumed: 0, target: 0, remaining: 0, percent: 0 },
+  fat_g: { consumed: 0, target: 0, remaining: 0, percent: 0 },
+  fiber_g: { consumed: 0, target: 0, remaining: 0, percent: 0 },
+  items: [],
+  recipes: []
 };
 
 export const defaultGoal: Goal = {

@@ -1,6 +1,6 @@
 # Architecture
 
-Related documentation: [README](README.md), [API](API.md), [Security](SECURITY.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Frontend features](frontend/src/features/README.md), [Android bridge](mobile/android-samsung-health-bridge/README.md), [iOS bridge](mobile/ios-apple-health-bridge/README.md).
+Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [API](API.md), [Security](SECURITY.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Frontend features](frontend/src/features/README.md), [Android bridge](mobile/android-samsung-health-bridge/README.md), [iOS bridge](mobile/ios-apple-health-bridge/README.md).
 
 PantryPulse is split into a React frontend, Rust/Axum backend, and PostgreSQL database.
 
@@ -11,6 +11,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - ALTCHA-protected user registration, invite-only member signups, and login
 - Simplified Today/Health/+/Diary/Settings mobile navigation
 - Daily macro dashboard
+- Today-owned goal-aware daily guidance with remaining macro balances, pantry expiry context, and recipe fits
 - Diary screen for date-based food log history and meal deletion
 - Unified quick-add flow for food search, recent foods, barcode scan, OCR nutrition scan, quick macros, direct today logging, and manual entry
 - Goal editing
@@ -23,7 +24,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Settings-owned account export, account import, and password-confirmed account deletion
 - Settings-owned health device bridge token management
 - Settings-owned shopping list management for private and household lists, including barcode scanning
-- Settings-owned pantry inventory management for private and household items, including barcode scanning
+- Settings-owned pantry inventory management for private and household items, including barcode scanning, readiness scoring, and expiring-soon prompts
 - Settings-owned recipe creation/editing, reviewed external recipe import, pantry and goal-aware suggestions, pantry matching, recipe logging, and missing-ingredient shopping actions
 - Settings-owned weekly meal planning for foods and recipes, planned-meal repeat/move/skip shortcuts, batch planning, planned-meal logging, encrypted leftover tracking with after-log prompts, use-by dates, storage grouping, and meal-plan shopping list generation
 - Persistent theme preferences for light, dark, OLED dark, and system modes
@@ -47,11 +48,12 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `auth`: JWT, password hashing, authenticated extractor
 - `api/auth`: ALTCHA challenge, invitation codes, registration, and login
 - `api/foods`: local food database
+- `api/guidance`: goal-aware daily guidance composed from meals, goals, pantry, and recipe suggestions
 - `api/meals`: food logs and daily totals
 - `api/meal_plans`: encrypted planned meals, planned-meal logging, reusable plan actions through create/update semantics, and shopping list generation from planned recipes
 - `api/leftovers`: encrypted recipe leftover inventory and leftover meal logging without a second pantry pull
 - `api/shopping_lists`: encrypted private and household shopping lists
-- `api/pantry`: encrypted private and household pantry inventory
+- `api/pantry`: encrypted private and household pantry inventory with derived readiness and expiring-soon responses
 - `api/recipes`: encrypted private and household recipes, TheMealDB external import, pantry and goal-aware suggestions, and pantry-aware actions
 - `api/goals`: nutrition targets
 - `api/health`: encrypted health sample import, daily health summaries, provider registry, and mock sync

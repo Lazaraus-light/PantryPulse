@@ -158,6 +158,14 @@ pub async fn list_daily_meals(
 ) -> Result<Json<DailyMealsResponse>, AppError> {
     let date = query.date.unwrap_or_else(|| Utc::now().date_naive());
 
+    Ok(Json(daily_meals_for_user(&state, auth.user.id, date).await?))
+}
+
+pub async fn daily_meals_for_user(
+    state: &AppState,
+    user_id: Uuid,
+    date: NaiveDate,
+) -> Result<DailyMealsResponse, AppError> {
     let rows = sqlx::query_as::<_, EncryptedMealLogRecord>(
         r#"
         SELECT id, food_id, entry_ciphertext, created_at
@@ -166,14 +174,14 @@ pub async fn list_daily_meals(
         ORDER BY created_at DESC
         "#,
     )
-    .bind(auth.user.id)
+    .bind(user_id)
     .bind(date)
     .fetch_all(&state.pool)
     .await?;
 
     let mut meals = rows
         .into_iter()
-        .map(|row| row.decrypt(&state))
+        .map(|row| row.decrypt(state))
         .collect::<Result<Vec<_>, _>>()?;
     meals.sort_by(|left, right| right.logged_at.cmp(&left.logged_at));
 
@@ -186,11 +194,11 @@ pub async fn list_daily_meals(
         totals
     });
 
-    Ok(Json(DailyMealsResponse {
+    Ok(DailyMealsResponse {
         date,
         totals,
         meals,
-    }))
+    })
 }
 
 #[utoipa::path(

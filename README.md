@@ -16,13 +16,13 @@ PantryPulse is a privacy-first, self-hostable food logging and health tracking a
 
 The active build includes:
 
-- Today/Health/+/Diary/Settings navigation with quick-add food logging.
+- Today/Health/+/Diary/Settings navigation with quick-add food logging and goal-aware Today guidance.
 - ALTCHA-protected registration with first-account bootstrap and invite-only member signups.
 - Meal copy/edit actions, barcode logging by portions or grams, local Tesseract OCR nutrition scanning, and per-user favorites.
 - Diary meal history, workout history, health sample history, and weight-goal trend charts.
 - Profile-managed weight, height, body fat, birth year, BMI/BMR estimates, and BMR-aware goal suggestions.
 - Calorie-percentage macro targets that scale from the calorie goal.
-- Private and household shopping lists, pantry inventory, recipes, weekly meal planning with repeat/move/skip and batch-plan shortcuts, encrypted recipe leftovers with after-log prompts, use-by dates, and storage grouping, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
+- Private and household shopping lists, pantry inventory with readiness scoring and expiring-soon prompts, recipes, weekly meal planning with repeat/move/skip and batch-plan shortcuts, encrypted recipe leftovers with after-log prompts, use-by dates, and storage grouping, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
 - Account export, import, and password-confirmed account deletion.
 - Health bridge token management for native Samsung Health and Apple Health bridge apps.
 - Admin-only provider status, runtime diagnostics, and technical status surfaces.
@@ -36,11 +36,13 @@ Start here, then move into the document that matches the task:
 
 | Document | Use For |
 | --- | --- |
+| [BETA_TESTING.md](BETA_TESTING.md) | Invite-only beta tester setup, MVP validation checklist, privacy expectations, backup reminders, and release gates. |
 | [API.md](API.md) | REST endpoint inventory, request behavior, auth requirements, and provider notes. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Frontend/backend structure, data model, encryption boundaries, provider architecture, and privacy defaults. |
 | [SECURITY.md](SECURITY.md) | Security model, encrypted-at-rest data classes, operator requirements, known gaps, and privacy guardrails. |
 | [DOCKER.md](DOCKER.md) | Docker Compose services, environment variables, build/run commands, and container TLS behavior. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Production checklist, TLS/reverse proxy setup, Raspberry Pi notes, and database backup/restore. |
+| [deploy/k3s/README.md](deploy/k3s/README.md) | k3s/Kubernetes manifest setup, image build/import flow, Traefik ingress, TLS, rollout checks, and backup commands. |
 | [PROGRESS.md](PROGRESS.md) | Current implementation status, completed phases, API/database changes, verification history, and known issues. |
 | [CHANGELOG.md](CHANGELOG.md) | User-facing and engineering change summary. |
 | [PantryPulse_Admin_Status_Role_Cleanup_Plan.md](PantryPulse_Admin_Status_Role_Cleanup_Plan.md) | Admin/status/privacy cleanup plan and future iteration backlog. |
