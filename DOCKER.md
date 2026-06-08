@@ -42,6 +42,9 @@ Important values:
 - `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`
 - `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`
 - `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS`
+- `JWT_EXPIRATION_SECONDS`
+- `CORS_ALLOWED_ORIGINS`
+- `MAX_REQUEST_BODY_BYTES`
 - `AI_PROVIDER_MODE`
 - `AI_PROVIDER_ENDPOINT`
 - `NGINX_SERVER_NAME`
@@ -50,6 +53,8 @@ Important values:
 The Compose default `DATA_ENCRYPTION_KEY` is development-only. Production mode rejects it; generate a real key with `openssl rand -base64 32` and keep it backed up outside the repository.
 
 Compose defaults registration to `REGISTRATION_MODE=first_user_then_invite` and `ALLOW_PUBLIC_REGISTRATION=false`. The first active account can bootstrap without an invite and becomes admin; later registrations become normal users and require invitation codes from Settings > Profile.
+
+The backend container is not published directly on the host in Compose. Access the API through the frontend proxy at `https://localhost:3443/api`; containers still reach the backend internally at `backend:8080`.
 
 ## Build
 

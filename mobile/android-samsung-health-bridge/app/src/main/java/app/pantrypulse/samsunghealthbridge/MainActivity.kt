@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONObject
+import java.net.URL
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -165,11 +166,17 @@ class MainActivity : Activity() {
     }
 
     private fun saveSettings() {
+        val baseUrl = runCatching { normalizeHttpsBaseUrl(baseUrlInput.text.toString()) }
+            .getOrElse { error ->
+                showStatus(error.message ?: "Backend URL must use HTTPS.")
+                return
+            }
         settings.save(
-            baseUrlInput.text.toString(),
+            baseUrl,
             tokenInput.text.toString(),
             providerInput.text.toString()
         )
+        baseUrlInput.setText(baseUrl)
         showStatus("Settings saved.")
     }
 
@@ -205,7 +212,7 @@ class MainActivity : Activity() {
             throw IllegalArgumentException("Unsupported pairing payload.")
         }
 
-        val baseUrl = payload.optString("base_url").trim().trimEnd('/')
+        val baseUrl = normalizeHttpsBaseUrl(payload.optString("base_url"))
         val providerId = payload.optString("provider_id", SUPPORTED_PROVIDER_ID).trim()
         val token = payload.optString("token").trim()
         if (baseUrl.isEmpty() || token.isEmpty()) {
@@ -219,7 +226,11 @@ class MainActivity : Activity() {
     }
 
     private fun startSync() {
-        val baseUrl = baseUrlInput.text.toString().trim()
+        val baseUrl = runCatching { normalizeHttpsBaseUrl(baseUrlInput.text.toString()) }
+            .getOrElse { error ->
+                showStatus(error.message ?: "Backend URL must use HTTPS.")
+                return
+            }
         val providerId = providerInput.text.toString().trim().ifBlank { SUPPORTED_PROVIDER_ID }
         val token = tokenInput.text.toString().trim()
         if (baseUrl.isEmpty() || token.isEmpty()) {
@@ -255,6 +266,21 @@ class MainActivity : Activity() {
 
     private fun showStatus(message: String) {
         runOnUiThread { statusText.text = message }
+    }
+
+    private fun normalizeHttpsBaseUrl(rawValue: String): String {
+        val normalized = rawValue.trim().trimEnd('/')
+        if (normalized.isEmpty()) {
+            throw IllegalArgumentException("Backend URL is required.")
+        }
+
+        val url = runCatching { URL(normalized) }
+            .getOrElse { throw IllegalArgumentException("Backend URL must be a valid HTTPS URL.") }
+        if (url.protocol != "https" || url.host.isNullOrBlank()) {
+            throw IllegalArgumentException("Backend URL must use HTTPS.")
+        }
+
+        return normalized
     }
 
     private data class BridgePairingPayload(

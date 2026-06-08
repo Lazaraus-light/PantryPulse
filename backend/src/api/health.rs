@@ -14,7 +14,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    auth::{decode_token, find_user_by_id, AuthenticatedUser, UserDto},
+    audit::write_audit_log,
+    auth::{find_user_by_id, validate_token, AuthenticatedUser, UserDto},
     error::{AppError, ErrorResponse},
     health::providers::{
         provider_by_id, provider_descriptors, HealthProviderError, HealthSample,
@@ -302,7 +303,7 @@ impl FromRequestParts<AppState> for HealthSampleWriter {
             });
         }
 
-        let claims = decode_token(&token, state)?;
+        let claims = validate_token(&token, state).await?;
         let user_id = Uuid::parse_str(&claims.sub)
             .map_err(|_| AppError::unauthorized("invalid session subject"))?;
         let user = find_user_by_id(state, user_id).await?;
@@ -661,10 +662,22 @@ pub async fn create_bridge_token(
     .bind(expires_at)
     .fetch_one(&state.pool)
     .await?;
+    let bridge_token = row.decrypt(&state)?;
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "health.bridge_token.created",
+        serde_json::json!({
+            "user_id": auth.user.id,
+            "token_id": bridge_token.id,
+            "provider_id": bridge_token.provider_id
+        }),
+    )
+    .await?;
 
     Ok(Json(CreateHealthBridgeTokenResponse {
         token: raw_token,
-        bridge_token: row.decrypt(&state)?,
+        bridge_token,
     }))
 }
 
@@ -681,21 +694,34 @@ pub async fn revoke_bridge_token(
     auth: AuthenticatedUser,
     Path(token_id): Path<Uuid>,
 ) -> Result<StatusCode, AppError> {
-    let result = sqlx::query(
+    let provider_id = sqlx::query_scalar::<_, String>(
         r#"
         UPDATE health_bridge_tokens
         SET revoked_at = now()
         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+        RETURNING provider_id
         "#,
     )
     .bind(token_id)
     .bind(auth.user.id)
-    .execute(&state.pool)
+    .fetch_optional(&state.pool)
     .await?;
 
-    if result.rows_affected() == 0 {
+    let Some(provider_id) = provider_id else {
         return Err(AppError::not_found("health bridge token was not found"));
-    }
+    };
+
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "health.bridge_token.revoked",
+        serde_json::json!({
+            "user_id": auth.user.id,
+            "token_id": token_id,
+            "provider_id": provider_id
+        }),
+    )
+    .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -761,6 +787,18 @@ pub async fn sync_provider(
     }
 
     upsert_connection(&state, auth.user.id, &descriptor, "connected").await?;
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "health.sync",
+        serde_json::json!({
+            "user_id": auth.user.id,
+            "provider_id": descriptor.id,
+            "inserted": inserted,
+            "skipped": skipped
+        }),
+    )
+    .await?;
 
     Ok(Json(SyncHealthProviderResponse {
         provider_id: descriptor.id.to_string(),
@@ -1344,6 +1382,9 @@ mod tests {
             password_hash: "test-password-hash".to_string(),
             role: "member".to_string(),
             is_active: true,
+            must_change_password: false,
+            temporary_password_used_at: None,
+            password_changed_at: None,
         }
     }
 
@@ -1410,6 +1451,8 @@ mod tests {
             data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
             jwt_secret: "test-secret".to_string(),
             jwt_expiration_seconds: 3600,
+            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
+            max_request_body_bytes: 5 * 1024 * 1024,
             altcha_hmac_secret: "test-altcha-secret".to_string(),
             altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
             auth_rate_limit_window_seconds: 300,

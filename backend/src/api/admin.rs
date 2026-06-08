@@ -1,13 +1,19 @@
 use std::collections::BTreeMap;
 
-use axum::{extract::State, routing::get, Json, Router};
+use axum::{
+    extract::{Path, Query, State},
+    routing::{get, post},
+    Json, Router,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use crate::{
-    auth::AuthenticatedUser,
+    auth::{hash_password, AuthenticatedUser, UserPrivateData},
+    api::auth::generate_temporary_password,
     error::{AppError, ErrorResponse},
     health::providers::provider_descriptors,
     state::AppState,
@@ -17,6 +23,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/settings", get(get_settings).patch(patch_settings))
         .route("/provider-status", get(provider_status))
+        .route("/users", get(list_users))
+        .route("/users/:user_id/temporary-password", post(generate_user_temporary_password))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -46,9 +54,72 @@ pub struct AdminProviderStatusDto {
     pub admin_notes: Vec<String>,
 }
 
+#[derive(Deserialize, IntoParams, ToSchema)]
+pub struct AdminUsersQuery {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AdminUserDto {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    pub is_active: bool,
+    pub must_change_password: bool,
+    pub temporary_password_used_at: Option<DateTime<Utc>>,
+    pub password_changed_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AdminUsersResponse {
+    pub users: Vec<AdminUserDto>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AdminTemporaryPasswordResponse {
+    pub temporary_password: String,
+    pub user: AdminUserDto,
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct PatchSettingsRequest {
     pub settings: BTreeMap<String, Value>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AdminEncryptedUserRecord {
+    id: Uuid,
+    profile_ciphertext: Vec<u8>,
+    role: String,
+    is_active: bool,
+    must_change_password: bool,
+    temporary_password_used_at: Option<DateTime<Utc>>,
+    password_changed_at: Option<DateTime<Utc>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl AdminEncryptedUserRecord {
+    fn decrypt(self, state: &AppState) -> Result<AdminUserDto, AppError> {
+        let private: UserPrivateData =
+            state.crypto.decrypt_json("users.profile.v1", &self.profile_ciphertext)?;
+        Ok(AdminUserDto {
+            id: self.id,
+            email: private.email,
+            display_name: private.display_name,
+            is_admin: self.role == "admin",
+            is_active: self.is_active,
+            must_change_password: self.must_change_password,
+            temporary_password_used_at: self.temporary_password_used_at,
+            password_changed_at: self.password_changed_at,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        })
+    }
 }
 
 #[utoipa::path(
@@ -262,6 +333,110 @@ pub async fn provider_status(
     Ok(Json(AdminProviderStatusResponse { providers }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/admin/users",
+    tag = "admin",
+    params(AdminUsersQuery),
+    responses((status = 200, body = AdminUsersResponse), (status = 403, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn list_users(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Query(query): Query<AdminUsersQuery>,
+) -> Result<Json<AdminUsersResponse>, AppError> {
+    auth.require_admin()?;
+
+    let limit = query.limit.unwrap_or(50).clamp(1, 200);
+    let rows = sqlx::query_as::<_, AdminEncryptedUserRecord>(
+        r#"
+        SELECT id, profile_ciphertext, role, is_active, must_change_password,
+               temporary_password_used_at, password_changed_at, created_at, updated_at
+        FROM users
+        ORDER BY created_at DESC
+        LIMIT $1
+        "#,
+    )
+    .bind(limit)
+    .fetch_all(&state.pool)
+    .await?;
+
+    let query_text = query.q.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let mut users = rows
+        .into_iter()
+        .map(|row| row.decrypt(&state))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if let Some(query_text) = query_text {
+        let query_text = query_text.to_lowercase();
+        users.retain(|user| {
+            user.email.to_lowercase().contains(&query_text)
+                || user.display_name.to_lowercase().contains(&query_text)
+                || user.id.to_string().eq_ignore_ascii_case(&query_text)
+        });
+    }
+
+    Ok(Json(AdminUsersResponse { users }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/admin/users/{user_id}/temporary-password",
+    tag = "admin",
+    params(("user_id" = Uuid, Path)),
+    responses((status = 200, body = AdminTemporaryPasswordResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn generate_user_temporary_password(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<AdminTemporaryPasswordResponse>, AppError> {
+    auth.require_admin()?;
+
+    let temporary_password = generate_temporary_password();
+    let password_hash = hash_password(&temporary_password)?;
+    let mut tx = state.pool.begin().await?;
+    let updated = sqlx::query_as::<_, AdminEncryptedUserRecord>(
+        r#"
+        UPDATE users
+        SET password_hash = $1,
+            must_change_password = true,
+            temporary_password_used_at = NULL,
+            password_changed_at = NULL,
+            updated_at = now()
+        WHERE id = $2
+          AND is_active = true
+        RETURNING id, profile_ciphertext, role, is_active, must_change_password,
+                  temporary_password_used_at, password_changed_at, created_at, updated_at
+        "#,
+    )
+    .bind(password_hash)
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("user was not found"))?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO audit_logs (actor_user_id, action, metadata)
+        VALUES ($1, 'admin.users.temporary_password', jsonb_build_object('user_id', $2::text))
+        "#,
+    )
+    .bind(auth.user.id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+
+    Ok(Json(AdminTemporaryPasswordResponse {
+        temporary_password,
+        user: updated.decrypt(&state)?,
+    }))
+}
+
 fn validate_setting_key(key: &str) -> Result<(), AppError> {
     let allowed = [
         "allow_public_registration",
@@ -382,6 +557,8 @@ mod tests {
                 birth_year: None,
                 sex_for_bmr: None,
                 is_admin: false,
+                must_change_password: false,
+                password_changed_at: None,
                 role: None,
             },
         };
@@ -408,6 +585,8 @@ mod tests {
                 birth_year: None,
                 sex_for_bmr: None,
                 is_admin: true,
+                must_change_password: false,
+                password_changed_at: None,
                 role: Some("admin".to_string()),
             },
         };
@@ -448,6 +627,8 @@ mod tests {
             data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
             jwt_secret: "test-secret".to_string(),
             jwt_expiration_seconds: 3600,
+            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
+            max_request_body_bytes: 5 * 1024 * 1024,
             altcha_hmac_secret: "test-altcha-secret".to_string(),
             altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
             auth_rate_limit_window_seconds: 300,

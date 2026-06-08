@@ -302,27 +302,28 @@ function Deploy-Stack {
 }
 
 function Check-Health {
-  Write-Step "Checking backend and frontend health."
+  Write-Step "Checking backend API proxy and frontend health."
+  if (-not (Test-Command curl.exe)) {
+    Write-Warn "curl.exe is unavailable; skipping HTTPS health checks."
+    return
+  }
+
   for ($i = 0; $i -lt 30; $i++) {
-    try {
-      Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/health/live" -UseBasicParsing -TimeoutSec 3 | Out-Null
+    & curl.exe -k -fsS https://127.0.0.1:3443/api/health/live *> $null
+    if ($LASTEXITCODE -eq 0) {
       break
-    } catch {
-      Start-Sleep -Seconds 2
     }
+    Start-Sleep -Seconds 2
   }
 
-  try {
-    Invoke-WebRequest -Uri "http://127.0.0.1:8080/api/health/live" -UseBasicParsing -TimeoutSec 5 | Out-Null
-  } catch {
-    Write-Warn "Backend health check failed."
+  & curl.exe -k -fsS https://127.0.0.1:3443/api/health/live *> $null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warn "Backend API proxy health check failed."
   }
 
-  if (Test-Command curl.exe) {
-    & curl.exe -k -fsS https://127.0.0.1:3443/ *> $null
-    if ($LASTEXITCODE -ne 0) {
-      Write-Warn "Frontend HTTPS check failed."
-    }
+  & curl.exe -k -fsS https://127.0.0.1:3443/ *> $null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warn "Frontend HTTPS check failed."
   }
 }
 
@@ -336,4 +337,4 @@ Check-Health
 
 Write-Step "PantryPulse deploy finished."
 Write-Host "Frontend: https://localhost:3443"
-Write-Host "Backend:  http://localhost:8080/api"
+Write-Host "API:      https://localhost:3443/api"

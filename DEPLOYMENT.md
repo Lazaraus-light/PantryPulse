@@ -103,6 +103,7 @@ Edit `.env` before starting:
 - Replace the PostgreSQL password.
 - Set `NGINX_SERVER_NAME` and `NGINX_HTTPS_REDIRECT_PORT` for the public host.
 - Keep `ALLOW_PUBLIC_REGISTRATION=false` and `REGISTRATION_MODE=first_user_then_invite` for invite-only beta.
+- Set `CORS_ALLOWED_ORIGINS` only when a separate browser origin must call the API directly. Same-origin nginx proxy deployments can leave it empty.
 
 Build and start:
 
@@ -115,7 +116,7 @@ docker compose ps
 Check health:
 
 ```sh
-curl http://127.0.0.1:8080/api/health/live
+curl -k https://127.0.0.1:3443/api/health/live
 curl -k https://127.0.0.1:3443/
 ```
 
@@ -133,7 +134,7 @@ Stop the stack:
 docker compose down
 ```
 
-The frontend listens on HTTPS port `3443`; HTTP port `3000` redirects to HTTPS. The backend listens on port `8080`.
+The frontend listens on HTTPS port `3443`; HTTP port `3000` redirects to HTTPS. In Docker Compose, the backend listens on the internal service port `8080` and is reached through the frontend `/api` proxy rather than a host port binding.
 
 ## k3s Deployment
 

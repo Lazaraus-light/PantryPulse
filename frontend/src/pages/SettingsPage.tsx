@@ -1,4 +1,4 @@
-import { AlertTriangle, BookOpen, Copy, Database, Download, LogOut, MailPlus, Package, Palette, Save, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
+import { AlertTriangle, BookOpen, Copy, Database, Download, KeyRound, LogOut, MailPlus, Package, Palette, Save, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { ThemeSelector } from "../components/ThemeSelector";
@@ -86,6 +86,10 @@ export function SettingsPage({
   const [bodyFatPercent, setBodyFatPercent] = useState(optionalNumberValue(user.body_fat_percent));
   const [birthYear, setBirthYear] = useState(optionalNumberValue(user.birth_year));
   const [sexForBmr, setSexForBmr] = useState(user.sex_for_bmr ?? "");
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importSummary, setImportSummary] = useState("");
@@ -140,6 +144,30 @@ export function SettingsPage({
       onError(error);
     } finally {
       setProfileBusy(false);
+    }
+  }
+
+  async function changePassword(event: FormEvent) {
+    event.preventDefault();
+    if (newPassword !== confirmPassword) {
+      onError(new Error("New passwords do not match"));
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      const response = await api.changePassword(token, {
+        current_password: currentPassword,
+        new_password: newPassword
+      });
+      onUserSaved(response.user);
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      await onChanged("Password updated.");
+    } catch (error) {
+      onError(error);
+    } finally {
+      setPasswordBusy(false);
     }
   }
 
@@ -345,6 +373,59 @@ export function SettingsPage({
 
           <section className="panel">
             <div className="section-heading">
+              <h2>Password</h2>
+              <KeyRound size={20} />
+            </div>
+            {user.must_change_password ? (
+              <div className="inline-alert">
+                <AlertTriangle size={18} />
+                <span>Set a new password before continuing with this account.</span>
+              </div>
+            ) : null}
+            <form className="form-grid" onSubmit={changePassword}>
+              <label>
+                Current password
+                <input
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  type="password"
+                  required
+                />
+              </label>
+              <div className="number-grid">
+                <label>
+                  New password
+                  <input
+                    autoComplete="new-password"
+                    minLength={10}
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    type="password"
+                    required
+                  />
+                </label>
+                <label>
+                  Confirm new password
+                  <input
+                    autoComplete="new-password"
+                    minLength={10}
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    type="password"
+                    required
+                  />
+                </label>
+              </div>
+              <button className="primary-button" disabled={passwordBusy || !currentPassword || !newPassword || newPassword !== confirmPassword} type="submit">
+                <KeyRound size={18} />
+                Update password
+              </button>
+            </form>
+          </section>
+
+          <section className="panel">
+            <div className="section-heading">
               <h2>Invitations</h2>
               <MailPlus size={20} />
             </div>
@@ -484,6 +565,9 @@ export function SettingsPage({
           healthProviders={healthProviders}
           onRefresh={onRefresh}
           serverStatus={serverStatus}
+          token={token}
+          onChanged={onChanged}
+          onError={onError}
         />
       ) : null}
 

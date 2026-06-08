@@ -2,7 +2,7 @@ import { Activity, BookOpenText, Gauge, Plus, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
 export type Screen = "today" | "health" | "add" | "diary" | "settings";
-export type AuthMode = "register" | "login";
+export type AuthMode = "register" | "login" | "reset-request" | "reset-confirm";
 export type SettingsTab = "profile" | "goals" | "household" | "pantry" | "shopping" | "recipes" | "theme" | "devices" | "admin" | "data";
 
 export type AppRoute = {

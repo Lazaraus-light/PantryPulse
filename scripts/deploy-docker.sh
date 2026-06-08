@@ -398,15 +398,15 @@ check_health() {
     return 0
   fi
 
-  log "Checking backend and frontend health."
+  log "Checking backend API proxy and frontend health."
   for _ in $(seq 1 30); do
-    if curl -fsS http://127.0.0.1:8080/api/health/live >/dev/null 2>&1; then
+    if curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
 
-  curl -fsS http://127.0.0.1:8080/api/health/live || warn "Backend health check failed."
+  curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null || warn "Backend API proxy health check failed."
   curl -k -fsS https://127.0.0.1:3443/ >/dev/null || warn "Frontend HTTPS check failed."
 }
 
@@ -422,7 +422,7 @@ main() {
 
   log "PantryPulse deploy finished."
   printf 'Frontend: https://localhost:3443\n'
-  printf 'Backend:  http://localhost:8080/api\n'
+  printf 'API:      https://localhost:3443/api\n'
 }
 
 main "$@"

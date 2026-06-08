@@ -1,13 +1,15 @@
-import { AlertTriangle, CheckCircle2, Clipboard, Database, Info, PlugZap, RefreshCw, Settings, Shield, ShieldCheck, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, Clipboard, Database, Info, KeyRound, PlugZap, RefreshCw, Search, Settings, Shield, ShieldCheck, SlidersHorizontal, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { StatusPill } from "../../components/ui";
-import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
+import { api } from "../../services/api";
+import type { AdminProviderStatus, AdminSettings, AdminUser, AiStatus, ExternalRecipeProvider, FederationStatus, HealthProvider, User } from "../../types";
 import { ProviderStatusList } from "./ProviderStatusList";
 
-type AdminSection = "overview" | "integrations" | "diagnostics" | "security";
+type AdminSection = "overview" | "users" | "integrations" | "diagnostics" | "security";
 
 const ADMIN_SECTIONS: Array<{ id: AdminSection; label: string }> = [
   { id: "overview", label: "Overview" },
+  { id: "users", label: "Users" },
   { id: "integrations", label: "Integrations" },
   { id: "diagnostics", label: "Diagnostics" },
   { id: "security", label: "Security" }
@@ -31,6 +33,9 @@ export function AdminView({
   externalRecipeProviders,
   federation,
   healthProviders,
+  token,
+  onChanged,
+  onError,
   onRefresh,
   serverStatus
 }: {
@@ -41,10 +46,18 @@ export function AdminView({
   externalRecipeProviders: ExternalRecipeProvider[];
   federation: FederationStatus | null;
   healthProviders: HealthProvider[];
+  token: string;
+  onChanged: (message: string) => Promise<void>;
+  onError: (error: unknown) => void;
   onRefresh: () => Promise<void>;
   serverStatus: "checking" | "online" | "offline";
 }) {
   const [section, setSection] = useState<AdminSection>("overview");
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [userQuery, setUserQuery] = useState("");
+  const [userBusy, setUserBusy] = useState(false);
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [temporaryPasswordUser, setTemporaryPasswordUser] = useState<AdminUser | null>(null);
 
   const providerSummary = useMemo(() => summarizeProviders(adminProviderStatus), [adminProviderStatus]);
   const providersNeedingSetup = useMemo(
@@ -61,6 +74,49 @@ export function AdminView({
     }),
     [adminProviderStatus, adminSettings, aiStatus, federation, serverStatus]
   );
+
+  useEffect(() => {
+    if (section === "users") {
+      void loadUsers();
+    }
+  }, [section]);
+
+  async function loadUsers(query = userQuery) {
+    setUserBusy(true);
+    try {
+      const response = await api.adminUsers(token, query);
+      setAdminUsers(response.users);
+    } catch (error) {
+      onError(error);
+    } finally {
+      setUserBusy(false);
+    }
+  }
+
+  async function generateTemporaryPassword(targetUser: AdminUser) {
+    setUserBusy(true);
+    setTemporaryPassword("");
+    setTemporaryPasswordUser(null);
+    try {
+      const response = await api.generateAdminTemporaryPassword(token, targetUser.id);
+      setTemporaryPassword(response.temporary_password);
+      setTemporaryPasswordUser(response.user);
+      setAdminUsers((current) => current.map((entry) => entry.id === response.user.id ? response.user : entry));
+      await onChanged("Temporary password generated.");
+    } catch (error) {
+      onError(error);
+    } finally {
+      setUserBusy(false);
+    }
+  }
+
+  async function copyTemporaryPassword() {
+    if (!temporaryPassword || !navigator.clipboard) {
+      return;
+    }
+    await navigator.clipboard.writeText(temporaryPassword);
+    await onChanged("Temporary password copied.");
+  }
 
   if (!user.is_admin) {
     return (
@@ -194,6 +250,79 @@ export function AdminView({
               </div>
             ) : (
               <p className="empty-state">No provider setup issues are currently reported.</p>
+            )}
+          </section>
+        </>
+      ) : null}
+
+      {section === "users" ? (
+        <>
+          <section className="panel">
+            <div className="section-heading">
+              <h2>User management</h2>
+              <Users size={20} />
+            </div>
+            <form className="form-grid" onSubmit={(event) => { event.preventDefault(); void loadUsers(); }}>
+              <label>
+                Find user
+                <input
+                  placeholder="Email, name, or user id"
+                  value={userQuery}
+                  onChange={(event) => setUserQuery(event.target.value)}
+                />
+              </label>
+              <button className="secondary-button settings-action" disabled={userBusy} type="submit">
+                <Search size={18} />
+                Search users
+              </button>
+            </form>
+            {temporaryPassword ? (
+              <div className="token-box">
+                <label>
+                  One-time temporary password for {temporaryPasswordUser?.email ?? "user"}
+                  <textarea readOnly rows={3} value={temporaryPassword} />
+                </label>
+                <button className="secondary-button settings-action" onClick={() => void copyTemporaryPassword()} type="button">
+                  <Clipboard size={18} />
+                  Copy password
+                </button>
+                <p className="empty-state">This password is shown once. The user must set a new password after the next successful sign-in.</p>
+              </div>
+            ) : null}
+          </section>
+
+          <section className="panel">
+            <div className="section-heading">
+              <h2>Users</h2>
+              <StatusPill label={userBusy ? "loading" : `${adminUsers.length} shown`} tone={userBusy ? "warn" : "neutral"} />
+            </div>
+            {adminUsers.length === 0 ? (
+              <p className="empty-state">No users loaded.</p>
+            ) : (
+              <div className="provider-grid">
+                {adminUsers.map((adminUser) => (
+                  <article className="provider-row" key={adminUser.id}>
+                    <div>
+                      <strong>{adminUser.email}</strong>
+                      <span>{adminUser.display_name} / {adminUser.is_admin ? "admin" : "member"}</span>
+                      <ul className="provider-notes">
+                        <li>{adminUser.is_active ? "Active account" : "Inactive account"}</li>
+                        <li>{adminUser.must_change_password ? "Password change required" : "Password current"}</li>
+                        {adminUser.temporary_password_used_at ? (
+                          <li>Temporary password used {new Date(adminUser.temporary_password_used_at).toLocaleString()}</li>
+                        ) : null}
+                        {adminUser.password_changed_at ? (
+                          <li>Password changed {new Date(adminUser.password_changed_at).toLocaleDateString()}</li>
+                        ) : null}
+                      </ul>
+                    </div>
+                    <button className="secondary-button compact-button" disabled={userBusy || !adminUser.is_active} onClick={() => void generateTemporaryPassword(adminUser)} type="button">
+                      <KeyRound size={16} />
+                      Temporary password
+                    </button>
+                  </article>
+                ))}
+              </div>
             )}
           </section>
         </>

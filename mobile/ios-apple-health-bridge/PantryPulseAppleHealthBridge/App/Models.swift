@@ -25,8 +25,12 @@ struct BridgePairingPayload: Decodable {
             throw BridgeError.invalidPairing("Unsupported provider: \(providerID).")
         }
 
-        guard normalizedBaseURL != nil, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw BridgeError.invalidPairing("Pairing payload is missing backend URL or token.")
+        guard normalizedBaseURL != nil else {
+            throw BridgeError.invalidPairing("Backend URL must use HTTPS.")
+        }
+
+        guard !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw BridgeError.invalidPairing("Pairing payload is missing a token.")
         }
 
         return self
@@ -34,10 +38,15 @@ struct BridgePairingPayload: Decodable {
 
     var normalizedBaseURL: URL? {
         let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              url.host?.isEmpty == false
+        else {
             return nil
         }
-        return URL(string: trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        return url
     }
 }
 
@@ -135,4 +144,3 @@ enum BridgeError: LocalizedError {
         }
     }
 }
-

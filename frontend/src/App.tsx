@@ -158,10 +158,23 @@ export default function App() {
     localStorage.setItem(tokenKey, authToken);
     setToken(authToken);
     setUser(profile);
-    setNotice("");
+    if (profile.must_change_password) {
+      setScreen("settings");
+      setSettingsTab("profile");
+      if (window.location.hash !== "#/settings") {
+        window.location.hash = "#/settings";
+      }
+      setNotice("Set a new password before continuing.");
+    } else {
+      setNotice("");
+    }
   }
 
   function signOut() {
+    const currentToken = token;
+    if (currentToken) {
+      void api.logout(currentToken).catch(() => undefined);
+    }
     localStorage.removeItem(tokenKey);
     setToken("");
     setUser(null);

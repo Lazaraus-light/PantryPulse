@@ -16,6 +16,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Changed registration so the first active user becomes admin and every later registration becomes a normal member account.
 - Added authenticated invitation creation, listing, and revocation under Settings > Profile.
 - Invitation codes can optionally be restricted to one email address and are required for default post-bootstrap member registration without granting admin permissions.
+- Added authenticated password changes, reset-token backed password reset endpoints, and admin user management for searching users and issuing one-time temporary passwords that force a password change on next sign-in.
 - Added `POST /api/account/import` for restoring a previous `pantrypulse.account_export.v1` file into the currently authenticated account.
 - Account import assigns fresh IDs, re-binds ownership to the current user, remaps restored food/pantry/recipe/shopping/household relationships, and skips bridge token secrets plus audit log references.
 - Added Settings > Data upload UI so users can export, delete, later create a new account, and import the previous export.
@@ -49,6 +50,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Added cross-platform Docker deployment scripts for macOS, Linux, and Windows with dependency checks/installs, optional GitHub clone/pull, generated invite-only `.env` defaults, Compose build/start, and health checks.
 - Added a separate existing-checkout `.env` and Docker Compose helper script, and forwarded ALTCHA/rate-limit environment values from Compose into the backend container.
 - Added a separate existing-cluster `.env.k3s` helper script that renders and applies the k3s manifest from generated secrets, configured images, ingress host, TLS secret, namespace, and storage settings.
+- Applied security-audit hardening: restricted CORS allow-listing, 24-hour default JWTs with `jti` revocation and logout, global request body limits, background rate-limit cleanup, CSP/security.txt headers, internal-only Compose backend networking, HTTPS-only native bridge pairing, stronger email validation, import section caps, and expanded audit logging for auth/account/bridge events.
 - Added backend authorization tests proving another authenticated user cannot update, log, or delete a user's planned meals or leftovers.
 - Clarified recipe calorie labels so cards show `kcal per serving` and selected log servings show a live calorie estimate.
 - Streamlined the Recipes view so the recipe book is primary, create/import tools are collapsed, saved recipes show per-serving calorie estimates, and shopping actions use the selected serving amount.
@@ -70,7 +72,13 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Added `GET /api/auth/invitations`.
 - Added `POST /api/auth/invitations`.
 - Added `DELETE /api/auth/invitations/{invitation_id}`.
+- Added `POST /api/auth/password/change`.
+- Added `POST /api/auth/password/reset/request`.
+- Added `POST /api/auth/password/reset/confirm`.
+- Added `POST /api/auth/logout`.
 - Added `PATCH /api/auth/me`.
+- Added `GET /api/admin/users`.
+- Added `POST /api/admin/users/{user_id}/temporary-password`.
 - Added `POST /api/account/import`.
 - Added `GET /api/health/trends`.
 - Added `PATCH /api/meals/{meal_log_id}`.
@@ -92,11 +100,17 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Extended `PUT /api/goals/current` with encrypted `activity_level` and `goal_pace_kg_per_week`.
 - Added migration `0013_meal_plans.sql`.
 - Added migration `0014_recipe_leftovers.sql`.
+- Added migration `0015_password_recovery.sql`.
+- Added migration `0016_auth_token_revocations.sql`.
 
 ### Verification
 
 - `npm run build` succeeds for the frontend.
-- `npm run test` passes 38 frontend tests.
+- `npm run test` passes 39 frontend tests.
+- `docker build --target builder -t pantrypulse-backend-builder backend` succeeds after the security-audit patches.
+- `docker run --rm pantrypulse-backend-builder cargo test -- --test-threads=1` passes 42 backend tests after the security-audit patches.
+- `npm run build` succeeds after the security-audit patches.
+- `docker compose config --quiet` succeeds after removing the direct backend host port.
 - `docker build --target builder -t pantrypulse-backend-builder backend` succeeds after the pantry readiness endpoints.
 - `docker run --rm pantrypulse-backend-builder cargo test api::pantry::tests -- --test-threads=1` passes 3 pantry readiness and expiring-soon unit tests.
 - `docker build --target builder -t pantrypulse-backend-builder backend` succeeds after the goal-aware Today guidance API.

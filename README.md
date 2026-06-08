@@ -24,6 +24,7 @@ The active build includes:
 - Calorie-percentage macro targets that scale from the calorie goal.
 - Private and household shopping lists, pantry inventory with readiness scoring and expiring-soon prompts, recipes, weekly meal planning with repeat/move/skip and batch-plan shortcuts, encrypted recipe leftovers with after-log prompts, use-by dates, and storage grouping, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
 - Account export, import, and password-confirmed account deletion.
+- User password changes, reset-token backed recovery endpoints, and admin-issued one-time temporary passwords for invite-only account recovery.
 - Health bridge token management for native Samsung Health and Apple Health bridge apps.
 - Admin-only provider status, runtime diagnostics, and technical status surfaces.
 - Persistent light, dark, OLED dark, and system themes.
@@ -83,8 +84,8 @@ The encryption migration intentionally refuses to run if plaintext rows already 
 ## Services
 
 - Frontend: `https://localhost:3443` (`http://localhost:3000` redirects to HTTPS)
-- Backend API: `http://localhost:8080/api`
-- OpenAPI JSON: `http://localhost:8080/api/docs/openapi.json`
+- Backend API through frontend proxy: `https://localhost:3443/api`
+- OpenAPI JSON through frontend proxy: `https://localhost:3443/api/docs/openapi.json`
 - PostgreSQL: internal Docker service `postgres`
 
 ## Local Development

@@ -12,11 +12,15 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    audit::write_audit_log,
     auth::{find_user_by_id, verify_password, AuthenticatedUser},
     error::{AppError, ErrorResponse},
     rate_limit::enforce_rate_limit,
     state::AppState,
 };
+
+const MAX_IMPORT_SECTION_ITEMS: usize = 10_000;
+const MAX_IMPORT_TOTAL_ITEMS: usize = 50_000;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -157,6 +161,7 @@ pub async fn import_account(
         .get("data")
         .and_then(Value::as_object)
         .ok_or_else(|| AppError::bad_request("account import data is missing"))?;
+    validate_import_section_counts(data)?;
 
     let mut tx = state.pool.begin().await?;
     let mut report = ImportReport::default();
@@ -259,8 +264,39 @@ pub async fn delete_account(
         .await?;
     }
 
+    write_audit_log(
+        &mut *tx,
+        None,
+        "account.deleted",
+        json!({ "user_id": auth.user.id }),
+    )
+    .await?;
+
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn validate_import_section_counts(data: &Map<String, Value>) -> Result<(), AppError> {
+    let mut total_items = 0usize;
+    for (section_name, value) in data {
+        let Some(items) = value.as_array() else {
+            continue;
+        };
+        if items.len() > MAX_IMPORT_SECTION_ITEMS {
+            return Err(AppError::bad_request(format!(
+                "account import section {section_name} has too many items"
+            )));
+        }
+        total_items = total_items.saturating_add(items.len());
+    }
+
+    if total_items > MAX_IMPORT_TOTAL_ITEMS {
+        return Err(AppError::bad_request(
+            "account import has too many total items",
+        ));
+    }
+
+    Ok(())
 }
 
 fn section<'a>(data: &'a Map<String, Value>, key: &str) -> &'a [Value] {
@@ -1981,5 +2017,19 @@ mod tests {
         assert_eq!(leftover_storage_field(&json!({ "storage_location": "freezer" })), "freezer");
         assert_eq!(leftover_storage_field(&json!({ "storage_location": "external" })), "fridge");
         assert_eq!(leftover_storage_field(&json!({})), "fridge");
+    }
+
+    #[test]
+    fn import_section_count_cap_rejects_large_sections() {
+        let mut data = Map::new();
+        data.insert(
+            "foods".to_string(),
+            Value::Array(vec![json!({}); MAX_IMPORT_SECTION_ITEMS + 1]),
+        );
+
+        let error = validate_import_section_counts(&data)
+            .expect_err("oversized import sections should be rejected");
+
+        assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
     }
 }

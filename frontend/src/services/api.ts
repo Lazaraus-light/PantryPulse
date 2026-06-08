@@ -2,6 +2,8 @@ import type {
   AccountImportResponse,
   AdminProviderStatusResponse,
   AdminSettings,
+  AdminTemporaryPasswordResponse,
+  AdminUsersResponse,
   AiStatus,
   AuthResponse,
   BarcodeLookupResponse,
@@ -37,6 +39,8 @@ import type {
   PlannedMealsShoppingListResponse,
   PantryItem,
   PantryScoreResponse,
+  PasswordResetRequestResponse,
+  PasswordUpdateResponse,
   RecipeLeftover,
   Recipe,
   ImportExternalRecipeResponse,
@@ -116,6 +120,25 @@ export const api = {
     }),
   login: (payload: JsonBody) =>
     request<AuthResponse>("/auth/login", {
+      method: "POST",
+      body: body(payload)
+    }),
+  logout: (token: string) =>
+    request<void>("/auth/logout", {
+      method: "POST"
+    }, token),
+  changePassword: (token: string, payload: JsonBody) =>
+    request<PasswordUpdateResponse>("/auth/password/change", {
+      method: "POST",
+      body: body(payload)
+    }, token),
+  requestPasswordReset: (payload: JsonBody) =>
+    request<PasswordResetRequestResponse>("/auth/password/reset/request", {
+      method: "POST",
+      body: body(payload)
+    }),
+  confirmPasswordReset: (payload: JsonBody) =>
+    request<PasswordUpdateResponse>("/auth/password/reset/confirm", {
       method: "POST",
       body: body(payload)
     }),
@@ -461,5 +484,19 @@ export const api = {
   adminSettings: (token: string) =>
     request<AdminSettings>("/admin/settings", {}, token),
   adminProviderStatus: (token: string) =>
-    request<AdminProviderStatusResponse>("/admin/provider-status", {}, token)
+    request<AdminProviderStatusResponse>("/admin/provider-status", {}, token),
+  adminUsers: (token: string, q = "", limit = 50) => {
+    const params = new URLSearchParams();
+    if (q.trim()) {
+      params.set("q", q.trim());
+    }
+    params.set("limit", String(limit));
+    return request<AdminUsersResponse>(`/admin/users?${params.toString()}`, {}, token);
+  },
+  generateAdminTemporaryPassword: (token: string, userId: string) =>
+    request<AdminTemporaryPasswordResponse>(
+      `/admin/users/${encodeURIComponent(userId)}/temporary-password`,
+      { method: "POST" },
+      token
+    )
 };

@@ -14,6 +14,8 @@ pub struct Config {
     pub data_encryption_key: String,
     pub jwt_secret: String,
     pub jwt_expiration_seconds: i64,
+    pub cors_allowed_origins: Vec<String>,
+    pub max_request_body_bytes: usize,
     pub altcha_hmac_secret: String,
     pub altcha_hmac_key_secret: String,
     pub auth_rate_limit_window_seconds: i64,
@@ -69,7 +71,7 @@ impl Config {
         }
 
         Ok(Self {
-            app_mode,
+            app_mode: app_mode.clone(),
             backend_host: read_string("BACKEND_HOST", "0.0.0.0"),
             backend_port: read_parse("BACKEND_PORT", 8080)?,
             database_url: env::var("DATABASE_URL").map_err(|_| {
@@ -81,7 +83,9 @@ impl Config {
             altcha_hmac_key_secret: read_optional_string("ALTCHA_HMAC_KEY_SECRET")
                 .unwrap_or_else(|| format!("pantrypulse-altcha-key-v1:{jwt_secret}")),
             jwt_secret,
-            jwt_expiration_seconds: read_parse("JWT_EXPIRATION_SECONDS", 604_800)?,
+            jwt_expiration_seconds: read_parse("JWT_EXPIRATION_SECONDS", 86_400)?,
+            cors_allowed_origins: read_cors_allowed_origins(&app_mode),
+            max_request_body_bytes: read_parse("MAX_REQUEST_BODY_BYTES", 5 * 1024 * 1024)?,
             auth_rate_limit_window_seconds: read_parse("AUTH_RATE_LIMIT_WINDOW_SECONDS", 300)?,
             auth_register_rate_limit_attempts: read_parse("AUTH_REGISTER_RATE_LIMIT_ATTEMPTS", 10)?,
             auth_login_rate_limit_attempts: read_parse("AUTH_LOGIN_RATE_LIMIT_ATTEMPTS", 10)?,
@@ -159,6 +163,32 @@ fn read_bool(key: &str, default: bool) -> bool {
         .ok()
         .and_then(|value| value.parse::<bool>().ok())
         .unwrap_or(default)
+}
+
+fn read_cors_allowed_origins(app_mode: &str) -> Vec<String> {
+    let configured = env::var("CORS_ALLOWED_ORIGINS").ok().map(|value| {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>()
+    });
+
+    match configured {
+        Some(values) => values,
+        None if app_mode.eq_ignore_ascii_case("production") => Vec::new(),
+        None => vec![
+            "http://localhost:3000".to_string(),
+            "https://localhost:3443".to_string(),
+            "http://localhost:5173".to_string(),
+            "http://localhost:5174".to_string(),
+            "http://127.0.0.1:3000".to_string(),
+            "https://127.0.0.1:3443".to_string(),
+            "http://127.0.0.1:5173".to_string(),
+            "http://127.0.0.1:5174".to_string(),
+        ],
+    }
 }
 
 fn read_parse<T>(key: &str, default: T) -> Result<T, ConfigError>

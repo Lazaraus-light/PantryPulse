@@ -51,12 +51,14 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Pr
 - Opened post-first-user registration so later signups become normal member accounts instead of being blocked by invite-only wording.
 - Added authenticated invitation creation, listing, revocation, and invite-code acceptance during registration.
 - Changed default registration back to first-account bootstrap plus invite-only member signups.
+- Added user password changes, reset-token backed password reset endpoints, and admin user management with one-time temporary password generation that forces password change on next sign-in.
 - Added pantry and shopping-list barcode camera scanning using the existing local/Open Food Facts lookup flow.
 - Added an Android Samsung Health bridge scaffold that reads selected Samsung Health samples and uploads them through the encrypted health sample API.
 - Added Apple Health as an iOS bridge provider with a native SwiftUI HealthKit bridge app and scoped bridge-token pairing.
 - Added scoped, revocable health bridge tokens and Settings > Devices management with QR/payload pairing for native health bridges.
 - Added a README table of contents and documentation index with cross-links across API, architecture, security, Docker, deployment, progress, frontend feature, and mobile bridge docs.
 - Added invite-only beta testing documentation covering invited-user setup, MVP validation, privacy expectations, backup reminders, bug reports, and release gates.
+- Hardened the app after security audit review with restricted CORS, revocable 24-hour JWT sessions and logout, CSP/security.txt headers, internal-only Compose backend networking, request/import size caps, HTTPS-only health bridge pairing, stronger email validation, background rate-limit cleanup, and expanded security audit logging.
 - Added backend coverage for bridge token creation, expiry, revocation, provider scoping, sample writes, and non-session enforcement.
 - Cleaned up registration wording, hid role labels and the Status settings tab from normal users, and added admin-only provider status.
 - Added Playwright E2E coverage for admin/non-admin Settings visibility, admin diagnostics, and Health provider copy.

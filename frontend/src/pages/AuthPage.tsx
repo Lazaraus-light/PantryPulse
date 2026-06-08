@@ -31,6 +31,8 @@ export function AuthScreen({
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
   const [inviteToken, setInviteToken] = useState("");
   const [altchaPayload, setAltchaPayload] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,16 +75,37 @@ export function AuthScreen({
     setBusy(true);
     setNotice("");
     try {
-      const response =
-        mode === "register"
-          ? await api.register({
-              email,
-              display_name: displayName,
-              password,
-              altcha: verifiedAltcha,
-              invite_token: inviteToken || null
-            })
-          : await api.login({ email, password });
+      if (mode === "reset-request") {
+        const response = await api.requestPasswordReset({ email });
+        if (response.reset_token) {
+          setResetToken(response.reset_token);
+          setMode("reset-confirm");
+        }
+        setNotice(response.message);
+        return;
+      }
+      if (mode === "reset-confirm") {
+        await api.confirmPasswordReset({
+          reset_token: resetToken,
+          new_password: resetPassword
+        });
+        setMode("login");
+        setPassword("");
+        setResetPassword("");
+        setResetToken("");
+        setNotice("Password reset. Log in with your new password.");
+        return;
+      }
+
+      const response = mode === "register"
+        ? await api.register({
+            email,
+            display_name: displayName,
+            password,
+            altcha: verifiedAltcha,
+            invite_token: inviteToken || null
+          })
+        : await api.login({ email, password });
       onAuth(response.token, response.user);
     } catch (error) {
       setNotice(messageFor(error));
@@ -123,10 +146,12 @@ export function AuthScreen({
         </div>
 
         <form ref={formRef} onSubmit={submit} className="form-grid">
-          <label>
-            Email
-            <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required />
-          </label>
+          {mode !== "reset-confirm" ? (
+            <label>
+              Email
+              <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" required />
+            </label>
+          ) : null}
           {mode === "register" ? (
             <label>
               Display name
@@ -144,10 +169,24 @@ export function AuthScreen({
               />
             </label>
           ) : null}
-          <label>
-            Password
-            <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} required />
-          </label>
+          {mode === "register" || mode === "login" ? (
+            <label>
+              Password
+              <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} required />
+            </label>
+          ) : null}
+          {mode === "reset-confirm" ? (
+            <>
+              <label>
+                Reset token
+                <textarea value={resetToken} onChange={(event) => setResetToken(event.target.value)} rows={3} required />
+              </label>
+              <label>
+                New password
+                <input value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} type="password" autoComplete="new-password" required />
+              </label>
+            </>
+          ) : null}
           {mode === "register" ? (
             <div className="altcha-box">
               <altcha-widget
@@ -161,10 +200,40 @@ export function AuthScreen({
           {notice ? <p className="notice">{notice}</p> : null}
           <button className="primary-button" disabled={busy || (mode === "register" && !altchaPayload.trim())} type="submit">
             <Shield size={18} />
-            {mode === "register" ? "Create account" : "Log in"}
+            {submitLabel(mode)}
           </button>
+          {mode === "login" ? (
+            <button className="text-button" onClick={() => setMode("reset-request")} type="button">
+              Forgot password?
+            </button>
+          ) : null}
+          {mode === "reset-request" || mode === "reset-confirm" ? (
+            <>
+              {mode === "reset-request" ? (
+                <button className="text-button" onClick={() => setMode("reset-confirm")} type="button">
+                  I have a reset token
+                </button>
+              ) : null}
+              <button className="text-button" onClick={() => setMode("login")} type="button">
+                Back to log in
+              </button>
+            </>
+          ) : null}
         </form>
       </section>
     </main>
   );
+}
+
+function submitLabel(mode: AuthMode) {
+  if (mode === "register") {
+    return "Create account";
+  }
+  if (mode === "reset-request") {
+    return "Request reset";
+  }
+  if (mode === "reset-confirm") {
+    return "Set new password";
+  }
+  return "Log in";
 }

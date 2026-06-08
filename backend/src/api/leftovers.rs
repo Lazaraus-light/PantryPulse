@@ -633,6 +633,8 @@ mod tests {
             birth_year: None,
             sex_for_bmr: None,
             is_admin: false,
+            must_change_password: false,
+            password_changed_at: None,
             role: None,
         }
     }
@@ -691,6 +693,8 @@ mod tests {
             data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
             jwt_secret: "test-secret".to_string(),
             jwt_expiration_seconds: 3600,
+            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
+            max_request_body_bytes: 5 * 1024 * 1024,
             altcha_hmac_secret: "test-altcha-secret".to_string(),
             altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
             auth_rate_limit_window_seconds: 300,

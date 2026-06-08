@@ -47,6 +47,6 @@ Bridge tokens are scoped to health sample writes for a single provider. They can
 
 ## Local Development Notes
 
-For local testing on a physical device, use the computer's LAN hostname or IP address. Android treats `localhost` as the phone itself.
+For local testing on a physical device, use an HTTPS URL with the computer's LAN hostname or IP address. Android treats `localhost` as the phone itself.
 
-The debug manifest allows cleartext HTTP for local development. Production deployments should use HTTPS with a certificate trusted by the Android device.
+The bridge rejects non-HTTPS backend URLs before saving or syncing because the pairing payload contains a bearer token. Use a certificate trusted by the Android device.

@@ -5,11 +5,12 @@ use argon2::{
 use async_trait::async_trait;
 use axum::{
     extract::FromRequestParts,
-    http::{header::AUTHORIZATION, request::Parts},
+    http::{header::AUTHORIZATION, request::Parts, HeaderMap},
 };
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, TimeZone, Utc};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use serde::{Deserialize, Serialize};
+use tokio::time::{interval, Duration as TokioDuration};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -20,6 +21,7 @@ pub struct Claims {
     pub sub: String,
     pub role: String,
     pub exp: usize,
+    pub jti: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -38,6 +40,9 @@ pub struct UserDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sex_for_bmr: Option<String>,
     pub is_admin: bool,
+    pub must_change_password: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password_changed_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
 }
@@ -55,6 +60,9 @@ pub struct UserRecord {
     pub password_hash: String,
     pub role: String,
     pub is_active: bool,
+    pub must_change_password: bool,
+    pub temporary_password_used_at: Option<DateTime<Utc>>,
+    pub password_changed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -80,6 +88,12 @@ pub struct EncryptedUserRecord {
     pub password_hash: String,
     pub role: String,
     pub is_active: bool,
+    #[sqlx(default)]
+    pub must_change_password: bool,
+    #[sqlx(default)]
+    pub temporary_password_used_at: Option<DateTime<Utc>>,
+    #[sqlx(default)]
+    pub password_changed_at: Option<DateTime<Utc>>,
 }
 
 impl EncryptedUserRecord {
@@ -99,6 +113,9 @@ impl EncryptedUserRecord {
             password_hash: self.password_hash,
             role: self.role,
             is_active: self.is_active,
+            must_change_password: self.must_change_password,
+            temporary_password_used_at: self.temporary_password_used_at,
+            password_changed_at: self.password_changed_at,
         })
     }
 }
@@ -116,6 +133,8 @@ impl From<UserRecord> for UserDto {
             birth_year: value.birth_year,
             sex_for_bmr: value.sex_for_bmr,
             is_admin,
+            must_change_password: value.must_change_password,
+            password_changed_at: value.password_changed_at,
             role: is_admin.then_some(value.role),
         }
     }
@@ -144,17 +163,8 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let header = parts
-            .headers
-            .get(AUTHORIZATION)
-            .and_then(|value| value.to_str().ok())
-            .ok_or_else(|| AppError::unauthorized("missing authorization header"))?;
-
-        let token = header
-            .strip_prefix("Bearer ")
-            .ok_or_else(|| AppError::unauthorized("authorization header must use Bearer token"))?;
-
-        let claims = decode_token(token, state)?;
+        let token = bearer_token_from_headers(&parts.headers)?;
+        let claims = validate_token(token, state).await?;
         let user_id = Uuid::parse_str(&claims.sub)
             .map_err(|_| AppError::unauthorized("invalid session subject"))?;
         let user = find_user_by_id(state, user_id).await?;
@@ -195,6 +205,7 @@ pub fn create_token(user: &UserDto, state: &AppState) -> Result<String, AppError
         sub: user.id.to_string(),
         role: if user.is_admin { "admin" } else { "member" }.to_string(),
         exp: expires_at.timestamp() as usize,
+        jti: Uuid::new_v4().to_string(),
     };
 
     encode(
@@ -215,10 +226,91 @@ pub(crate) fn decode_token(token: &str, state: &AppState) -> Result<Claims, AppE
     .map_err(AppError::from)
 }
 
+pub(crate) async fn validate_token(token: &str, state: &AppState) -> Result<Claims, AppError> {
+    let claims = decode_token(token, state)?;
+    if is_token_revoked(state, &claims.jti).await? {
+        return Err(AppError::unauthorized("session has been revoked"));
+    }
+    Ok(claims)
+}
+
+pub(crate) fn bearer_token_from_headers(headers: &HeaderMap) -> Result<&str, AppError> {
+    let header = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| AppError::unauthorized("missing authorization header"))?;
+
+    header
+        .strip_prefix("Bearer ")
+        .ok_or_else(|| AppError::unauthorized("authorization header must use Bearer token"))
+}
+
+pub(crate) async fn revoke_token(state: &AppState, claims: &Claims) -> Result<(), AppError> {
+    let user_id = Uuid::parse_str(&claims.sub)
+        .map_err(|_| AppError::unauthorized("invalid session subject"))?;
+    let expires_at = Utc
+        .timestamp_opt(claims.exp as i64, 0)
+        .single()
+        .ok_or_else(|| AppError::unauthorized("invalid session expiry"))?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO revoked_tokens (jti, user_id, expires_at)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (jti) DO NOTHING
+        "#,
+    )
+    .bind(&claims.jti)
+    .bind(user_id)
+    .bind(expires_at)
+    .execute(&state.pool)
+    .await?;
+
+    Ok(())
+}
+
+pub fn spawn_revoked_token_cleanup(state: AppState) {
+    tokio::spawn(async move {
+        let mut ticker = interval(TokioDuration::from_secs(300));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = cleanup_expired_revoked_tokens(&state).await {
+                tracing::warn!(?error, "failed to clean expired revoked tokens");
+            }
+        }
+    });
+}
+
+async fn is_token_revoked(state: &AppState, jti: &str) -> Result<bool, AppError> {
+    let revoked = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM revoked_tokens
+            WHERE jti = $1
+              AND expires_at > now()
+        )
+        "#,
+    )
+    .bind(jti)
+    .fetch_one(&state.pool)
+    .await?;
+
+    Ok(revoked)
+}
+
+async fn cleanup_expired_revoked_tokens(state: &AppState) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM revoked_tokens WHERE expires_at <= now()")
+        .execute(&state.pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn find_user_by_id(state: &AppState, user_id: Uuid) -> Result<UserRecord, AppError> {
     let user = sqlx::query_as::<_, EncryptedUserRecord>(
         r#"
-        SELECT id, profile_ciphertext, password_hash, role, is_active
+        SELECT id, profile_ciphertext, password_hash, role, is_active,
+               must_change_password, temporary_password_used_at, password_changed_at
         FROM users
         WHERE id = $1
         "#,
@@ -281,6 +373,9 @@ mod tests {
             password_hash: "hash".to_string(),
             role: role.to_string(),
             is_active: true,
+            must_change_password: false,
+            temporary_password_used_at: None,
+            password_changed_at: None,
         }
     }
 }

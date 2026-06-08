@@ -121,6 +121,7 @@ function user(overrides: Partial<User> = {}): User {
     email: "member@example.com",
     display_name: "Member User",
     is_admin: false,
+    must_change_password: false,
     ...overrides
   };
 }

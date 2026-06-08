@@ -18,7 +18,19 @@ Returns a short-lived self-hosted ALTCHA challenge. Registration must submit the
 
 ### `POST /api/auth/login`
 
-Returns a JWT and user profile. Login attempts are rate-limited by server-side blind-index buckets.
+Returns a JWT and user profile. Login attempts are rate-limited by server-side blind-index buckets. If an admin-issued temporary password is used, the response user includes `must_change_password: true`; that temporary password is marked used and cannot be used for another login.
+
+### `POST /api/auth/logout`
+
+Revokes the current JWT by storing its `jti` until the token's expiry. Future authenticated requests with that token return unauthorized. The frontend sign-out path calls this endpoint best-effort before clearing local session state.
+
+### Password Management
+
+- `POST /api/auth/password/change`
+- `POST /api/auth/password/reset/request`
+- `POST /api/auth/password/reset/confirm`
+
+Authenticated users can change their password by submitting the current password plus a new password. Password reset requests are rate-limited and return a generic response so account existence is not disclosed. Reset tokens are stored only as HMAC blind indexes and expire after 30 minutes. Because PantryPulse does not yet include outbound email delivery, production reset requests report admin-assisted delivery; local mode includes the raw token in the response for development testing only.
 
 ### `GET /api/auth/me`
 
@@ -44,7 +56,7 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 
 `GET /api/account/export` returns a JSON export of the authenticated user's decrypted PantryPulse data, including foods, meals, planned meals, recipe leftovers, goals, health samples, device-token metadata, OCR drafts, pantry, shopping lists, recipes, household memberships, and user-created household records. Raw health bridge token secrets are not included. Account export is rate-limited per authenticated user.
 
-`POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user.
+`POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user, covered by the global request body limit, and rejected if any import section contains more than 10,000 items or the total import contains more than 50,000 items.
 
 `DELETE /api/account` requires the current password and `confirmation: "DELETE"`. It removes the user account, cascades private user-owned records, deletes private local foods owned by the user, anonymizes retained shared records through foreign-key `SET NULL`, and removes households left with no members.
 
@@ -188,8 +200,12 @@ The API stores macro targets as grams and also persists activity level plus week
 - `GET /api/admin/settings`
 - `PATCH /api/admin/settings`
 - `GET /api/admin/provider-status`
+- `GET /api/admin/users?q=term`
+- `POST /api/admin/users/{user_id}/temporary-password`
 
 Admin routes require backend-enforced admin permissions. `GET /api/admin/provider-status` returns detailed provider diagnostics for Open Food Facts, TheMealDB, OCR, AI, recipe providers, food providers, and health providers. Those diagnostics are not returned to normal users or shown in normal user-facing views.
+
+Admin user management can list/search users by email, display name, or user id. Admins can generate a one-time temporary password for an active user. The raw temporary password is returned only in that creation response, forces `must_change_password`, and is rejected after the first successful login if the user has not changed it.
 
 ## OCR
 

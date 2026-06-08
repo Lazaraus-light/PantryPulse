@@ -13,6 +13,9 @@ describe("AdminView status visibility", () => {
         externalRecipeProviders={[]}
         federation={null}
         healthProviders={[]}
+        token="token-1"
+        onChanged={vi.fn()}
+        onError={vi.fn()}
         onRefresh={vi.fn()}
         serverStatus="online"
         user={user({ is_admin: false })}
@@ -33,6 +36,9 @@ describe("AdminView status visibility", () => {
         externalRecipeProviders={[externalRecipeProvider()]}
         federation={federation()}
         healthProviders={[healthProvider()]}
+        token="token-1"
+        onChanged={vi.fn()}
+        onError={vi.fn()}
         onRefresh={vi.fn()}
         serverStatus="online"
         user={user({ is_admin: true, role: "admin" })}
@@ -101,6 +107,7 @@ function user(overrides: Partial<User>): User {
     email: "user@example.com",
     display_name: "User",
     is_admin: false,
+    must_change_password: false,
     ...overrides
   };
 }

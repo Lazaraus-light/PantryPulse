@@ -62,6 +62,10 @@ use crate::{
         auth::revoke_invitation,
         auth::register,
         auth::login,
+        auth::logout,
+        auth::change_password,
+        auth::request_password_reset,
+        auth::confirm_password_reset,
         auth::me,
         auth::update_profile,
         foods::list_foods,
@@ -120,6 +124,8 @@ use crate::{
         admin::get_settings,
         admin::patch_settings,
         admin::provider_status,
+        admin::list_users,
+        admin::generate_user_temporary_password,
         federation::status
     ),
     components(
@@ -169,6 +175,11 @@ use crate::{
             auth::InvitationDto,
             auth::RegisterRequest,
             auth::LoginRequest,
+            auth::ChangePasswordRequest,
+            auth::PasswordResetRequest,
+            auth::PasswordResetRequestResponse,
+            auth::PasswordResetConfirmRequest,
+            auth::PasswordUpdateResponse,
             auth::UpdateProfileRequest,
             auth::AuthResponse,
             foods::FoodDto,
@@ -239,6 +250,10 @@ use crate::{
             admin::AdminSettingsResponse,
             admin::AdminProviderStatusResponse,
             admin::AdminProviderStatusDto,
+            admin::AdminUsersQuery,
+            admin::AdminUserDto,
+            admin::AdminUsersResponse,
+            admin::AdminTemporaryPasswordResponse,
             admin::PatchSettingsRequest,
             federation::FederationStatusResponse
         )

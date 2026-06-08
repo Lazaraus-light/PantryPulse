@@ -21,6 +21,7 @@ PantryPulse is ready for invite-only testers when a new invited user can:
 - Later accounts are normal member accounts and require invitation codes unless the operator explicitly enables public registration.
 - Normal users should see `User registration`, not role labels, admin badges, first-user-admin wording, provider diagnostics, or technical status panels.
 - Admins can create, review, and revoke invitations from Settings > Profile.
+- Admins can search users from Settings > Admin > Users and issue a one-time temporary password when a tester needs account recovery.
 - Invitation tokens are shown only when created. Copy them at creation time and treat them as secrets.
 - Invitations can be email-scoped, expire, and be revoked before use.
 
@@ -41,6 +42,8 @@ Use this checklist for each beta account:
 - Save a leftover after logging a recipe and log one leftover serving.
 - Add a manual Health sample, such as a walk, workout, weight, or steps.
 - Export account data from Settings > Data.
+- Change the account password from Settings > Profile.
+- Sign out and confirm the previous session no longer works after logout.
 - On mobile, confirm primary workflows fit without horizontal scrolling or confusing admin-only UI.
 
 ## Privacy Expectations
@@ -53,6 +56,7 @@ PantryPulse is privacy-first and self-hostable, but beta testers should still av
 - Admin diagnostics are for operators only. Normal users should not see provider internals, role strings, or deployment status.
 - OCR, AI, and external recipe results are review-before-save. Testers should verify drafts before saving.
 - Native health bridge pairing payloads contain raw bridge tokens and should be treated like passwords.
+- Invitation tokens, password reset tokens, and admin-generated temporary passwords should be copied once, shared out of band, and treated like secrets.
 
 ## Backup And Restore
 
@@ -99,6 +103,8 @@ Before inviting testers, verify:
 - Frontend build and tests pass.
 - Backend auth tests pass, including invite-only registration behavior.
 - Public registration remains disabled by default after the first active account.
+- Sign-out revokes the active session token server-side.
+- Password change works, and admin-generated temporary passwords force password change on next sign-in.
 - Normal users cannot see admin/status diagnostics.
 - Core logging from Add to Today and Diary works.
 - Account export is available and backup instructions are linked.

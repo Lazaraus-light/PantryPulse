@@ -8,14 +8,18 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ar
 - Encryption uses XChaCha20-Poly1305 authenticated encryption with a base64-encoded 32-byte `DATA_ENCRYPTION_KEY`.
 - Email and barcode lookups use HMAC blind indexes, so plaintext values are not stored for lookup.
 - Passwords are hashed with Argon2.
-- JWTs are signed with `JWT_SECRET`.
+- JWTs are signed with `JWT_SECRET`, include a per-token `jti`, default to a 24-hour lifetime, and can be revoked through `POST /api/auth/logout`.
 - Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
 - Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe calls, health sample uploads, health provider sync, and account export/import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, barcode values, or provider request values.
+- CORS uses an explicit `CORS_ALLOWED_ORIGINS` allow-list; production deployments can leave it empty when browsers use the same-origin nginx `/api` proxy.
+- The backend applies a global request body limit with `MAX_REQUEST_BODY_BYTES`, defaulting to 5 MiB.
+- The frontend nginx config sends a Content Security Policy and serves `/.well-known/security.txt`.
 - The first active user becomes admin.
 - Later registrations are member accounts and require an invitation code by default.
 - Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
+- Password reset tokens and invitation tokens are stored as HMAC blind indexes. Admin-issued temporary passwords are returned only once, force a password change, and are rejected after their first successful login.
 - Admin endpoints require backend-enforced admin permissions.
-- Runtime setting changes are recorded in `audit_logs`.
+- Runtime setting changes, auth login success/failure, registration, invitation creation/revocation, password changes, account deletion, health sync, and bridge token creation/revocation are recorded in `audit_logs`.
 - Food records default to local visibility.
 
 ## Required Operator Actions
@@ -27,7 +31,9 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ar
 - Replace the frontend container's local self-signed fallback certificate with a real certificate before exposing it publicly.
 - Restrict database access to trusted services.
 - Keep `.env` private.
+- Keep the backend service behind the frontend proxy or another trusted reverse proxy. The default Docker Compose file does not publish backend port `8080` on the host.
 - Set `ALTCHA_HMAC_SECRET` and `ALTCHA_HMAC_KEY_SECRET` to long random values if you want ALTCHA secret rotation independent of `JWT_SECRET`.
+- Set `CORS_ALLOWED_ORIGINS` only for trusted browser origins that need direct cross-origin API access.
 - Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, `EXTERNAL_RECIPE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SAMPLE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`, `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
 
 ## Encrypted At Rest
@@ -73,13 +79,15 @@ Household analytics are based on explicitly shared household meals, recipes, cha
 
 Normal user UI does not render role labels or admin diagnostics. The user profile API exposes `is_admin` for gating and omits the raw role string for non-admin users. User-managed profile metrics, including BMR/BMI inputs, are encrypted at rest and returned only to the authenticated user. Detailed provider configuration and admin notes are returned only from `/api/admin/provider-status`, which requires admin permissions.
 
-Account export, import, and deletion are authenticated backend operations. Account exports decrypt only the requesting user's encrypted payloads into a downloadable JSON document and omit raw health bridge token secrets. Account import restores a prior export into the currently authenticated account with fresh record IDs, re-bound ownership, remapped relationships where possible, including planned meal food/recipe links and leftover recipe links, and freshly encrypted payloads. Account deletion has no target-user parameter: it uses the bearer token's user id, requires the current password plus an explicit `DELETE` confirmation, cascades private user-owned records, deletes private local foods owned by the user, and relies on foreign-key `SET NULL` for shared records that should remain in households or instance-wide data.
+Account export, import, and deletion are authenticated backend operations. Account exports decrypt only the requesting user's encrypted payloads into a downloadable JSON document and omit raw health bridge token secrets. Account import restores a prior export into the currently authenticated account with fresh record IDs, re-bound ownership, remapped relationships where possible, including planned meal food/recipe links and leftover recipe links, and freshly encrypted payloads. Imports are capped by global body size and per-section item limits to reduce large-payload abuse. Account deletion has no target-user parameter: it uses the bearer token's user id, requires the current password plus an explicit `DELETE` confirmation, cascades private user-owned records, deletes private local foods owned by the user, and relies on foreign-key `SET NULL` for shared records that should remain in households or instance-wide data.
 
 User invitations are optional signup aids, not an authorization elevation path. The raw invitation token is visible only in the creation response, the backend stores only a blind index for lookup, and registration marks a valid token as accepted inside the same transaction that creates the user. Email-scoped invitations compare encrypted/blind indexed email values and reject registration for a different email address.
 
+Password reset requests return a generic response so account existence is not disclosed. Reset tokens expire after 30 minutes, are stored by blind index, and are marked used after a successful reset. PantryPulse does not include outbound email delivery yet, so production deployments should use admin-assisted recovery from Settings > Admin > Users until a trusted mailer is configured. Admin-generated temporary passwords should be copied once, shared out of band, and treated like secrets.
+
 ALTCHA challenges are stored by blind index after issuance and marked used after successful registration verification. Reusing the same solved payload is rejected even if the signed proof-of-work remains within its cryptographic expiry window.
 
-Native health bridges keep Samsung Health or Apple Health reads on the user's device. They upload only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The Samsung bridge stores its token with an Android Keystore-backed AES-GCM key; the Apple Health bridge stores its token in Keychain. Production bridges should point at an HTTPS backend with a device-trusted certificate.
+Native health bridges keep Samsung Health or Apple Health reads on the user's device. They upload only selected sample kinds to the authenticated user's `/api/health/samples` endpoint, where sample payloads are encrypted at rest. Bridge tokens are random, stored server-side as blind indexes plus encrypted metadata, scoped to health sample writes for one provider, revocable from `Settings > Devices`, and not accepted by normal app endpoints. The pairing QR code and pairing payload contain the raw bridge token and should be treated as secrets. The Samsung bridge stores its token with an Android Keystore-backed AES-GCM key; the Apple Health bridge stores its token in Keychain. Bridge pairing now rejects non-HTTPS backend URLs, and production bridges should point at an HTTPS backend with a device-trusted certificate.
 
 Health weight and body fat samples do not automatically overwrite profile metrics. Updating profile metrics from Health requires an explicit user action, and the profile update uses the authenticated profile endpoint for the current user only.
 

@@ -254,7 +254,9 @@ create_or_populate_env() {
     set_env_value ALTCHA_HMAC_KEY_SECRET "$(random_hex 32)"
   fi
 
-  set_if_missing JWT_EXPIRATION_SECONDS 604800
+  set_if_missing JWT_EXPIRATION_SECONDS 86400
+  set_if_missing CORS_ALLOWED_ORIGINS ""
+  set_if_missing MAX_REQUEST_BODY_BYTES 5242880
   set_if_missing AUTH_RATE_LIMIT_WINDOW_SECONDS 300
   set_if_missing AUTH_REGISTER_RATE_LIMIT_ATTEMPTS 10
   set_if_missing AUTH_LOGIN_RATE_LIMIT_ATTEMPTS 10
@@ -331,15 +333,15 @@ check_health() {
     return 0
   fi
 
-  log "Checking backend and frontend health."
+  log "Checking backend API proxy and frontend health."
   for _ in $(seq 1 30); do
-    if curl -fsS http://127.0.0.1:8080/api/health/live >/dev/null 2>&1; then
+    if curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
 
-  curl -fsS http://127.0.0.1:8080/api/health/live || warn "Backend health check failed."
+  curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null || warn "Backend API proxy health check failed."
   curl -k -fsS https://127.0.0.1:3443/ >/dev/null || warn "Frontend HTTPS check failed."
 }
 
@@ -349,4 +351,4 @@ check_health
 
 log "Compose startup finished."
 printf 'Frontend: https://localhost:3443\n'
-printf 'Backend:  http://localhost:8080/api\n'
+printf 'API:      https://localhost:3443/api\n'

@@ -18,14 +18,16 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    audit::write_audit_log,
     auth::{
-        create_token, hash_password, verify_password, AuthenticatedUser, EncryptedUserRecord,
-        UserDto, UserPrivateData,
+        bearer_token_from_headers, create_token, decode_token, hash_password, revoke_token,
+        verify_password, AuthenticatedUser, EncryptedUserRecord, UserDto, UserPrivateData,
     },
     error::{AppError, ErrorResponse},
     rate_limit::{client_rate_limit_identifier, enforce_rate_limit},
     state::AppState,
 };
+use serde_json::json;
 
 const ALTCHA_TTL_SECONDS: u64 = 600;
 const ALTCHA_COST: u32 = 5_000;
@@ -39,6 +41,10 @@ pub fn router() -> Router<AppState> {
         .route("/invitations/:invitation_id", delete(revoke_invitation))
         .route("/register", post(register))
         .route("/login", post(login))
+        .route("/logout", post(logout))
+        .route("/password/change", post(change_password))
+        .route("/password/reset/request", post(request_password_reset))
+        .route("/password/reset/confirm", post(confirm_password_reset))
         .route("/me", get(me).patch(update_profile))
 }
 
@@ -55,6 +61,37 @@ pub struct RegisterRequest {
 pub struct LoginRequest {
     pub email: String,
     pub password: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PasswordResetRequest {
+    pub email: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PasswordResetRequestResponse {
+    pub message: String,
+    pub delivery: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub reset_token: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct PasswordResetConfirmRequest {
+    pub reset_token: String,
+    pub new_password: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PasswordUpdateResponse {
+    pub user: UserDto,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -155,6 +192,13 @@ struct RegistrationInvitationRecord {
     revoked_at: Option<DateTime<Utc>>,
 }
 
+#[derive(sqlx::FromRow)]
+struct PasswordResetTokenRecord {
+    user_id: Uuid,
+    expires_at: DateTime<Utc>,
+    used_at: Option<DateTime<Utc>>,
+}
+
 #[utoipa::path(
     get,
     path = "/api/auth/altcha",
@@ -240,9 +284,7 @@ pub async fn create_invitation(
         .filter(|value| !value.is_empty())
         .map(str::to_lowercase);
     if let Some(email) = invited_email.as_deref() {
-        if !email.contains('@') {
-            return Err(AppError::bad_request("invited email address is invalid"));
-        }
+        validate_email_address(email, "invited email address")?;
     }
 
     let expires_in_days = payload.expires_in_days.unwrap_or(14).clamp(1, 90);
@@ -285,10 +327,23 @@ pub async fn create_invitation(
     .bind(expires_at)
     .fetch_one(&state.pool)
     .await?;
+    let invitation = row.decrypt(&state)?;
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "auth.invitation.created",
+        json!({
+            "created_by": auth.user.id,
+            "invitation_id": invitation.id,
+            "expires_at": invitation.expires_at,
+            "email_scoped": invitation.invited_email.is_some()
+        }),
+    )
+    .await?;
 
     Ok(Json(CreateInvitationResponse {
         token: raw_token,
-        invitation: row.decrypt(&state)?,
+        invitation,
     }))
 }
 
@@ -323,6 +378,17 @@ pub async fn revoke_invitation(
         return Err(AppError::not_found("invitation was not found"));
     }
 
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "auth.invitation.revoked",
+        json!({
+            "created_by": auth.user.id,
+            "invitation_id": invitation_id
+        }),
+    )
+    .await?;
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -349,9 +415,7 @@ pub async fn register(
     let email = payload.email.trim().to_lowercase();
     let display_name = payload.display_name.trim().to_string();
 
-    if !email.contains('@') {
-        return Err(AppError::bad_request("email address is invalid"));
-    }
+    validate_email_address(&email, "email address")?;
     if display_name.is_empty() {
         return Err(AppError::bad_request("display name is required"));
     }
@@ -440,7 +504,8 @@ pub async fn register(
         r#"
         INSERT INTO users (id, email_blind_index, profile_ciphertext, password_hash, role, is_active)
         VALUES ($1, $2, $3, $4, $5, true)
-        RETURNING id, profile_ciphertext, password_hash, role, is_active
+        RETURNING id, profile_ciphertext, password_hash, role, is_active,
+                  must_change_password, temporary_password_used_at, password_changed_at
         "#,
     )
     .bind(Uuid::new_v4())
@@ -472,6 +537,17 @@ pub async fn register(
             return Err(AppError::conflict("invitation was already used"));
         }
     }
+
+    write_audit_log(
+        &mut *tx,
+        Some(user.id),
+        "auth.register",
+        json!({
+            "user_id": user.id,
+            "role": role
+        }),
+    )
+    .await?;
 
     tx.commit().await?;
 
@@ -644,6 +720,33 @@ fn generate_invite_token() -> String {
     format!("pp_inv_{}", URL_SAFE_NO_PAD.encode(bytes))
 }
 
+fn generate_password_reset_token() -> String {
+    let mut bytes = [0u8; 32];
+    bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+    format!("pp_rst_{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+pub(crate) fn generate_temporary_password() -> String {
+    let mut bytes = [0u8; 18];
+    bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    bytes[16..].copy_from_slice(&Uuid::new_v4().as_bytes()[..2]);
+    format!("pp_tmp_{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn password_reset_request_message() -> String {
+    "If an active account matches that email, password reset instructions are available."
+        .to_string()
+}
+
+fn password_reset_delivery(state: &AppState) -> String {
+    if state.config.app_mode.eq_ignore_ascii_case("production") {
+        "admin".to_string()
+    } else {
+        "local_response".to_string()
+    }
+}
+
 fn invitation_status(
     expires_at: DateTime<Utc>,
     accepted_at: Option<DateTime<Utc>>,
@@ -681,35 +784,366 @@ pub async fn login(
     .await?;
 
     let email = payload.email.trim().to_lowercase();
+    let email_blind_index = state.crypto.blind_index("users.email.v1", &email)?;
     enforce_rate_limit(
         &state,
         "auth.login.email",
-        &email,
+        &email_blind_index,
         state.config.auth_login_rate_limit_attempts,
     )
     .await?;
 
-    let email_blind_index = state.crypto.blind_index("users.email.v1", &email)?;
-    let user = sqlx::query_as::<_, EncryptedUserRecord>(
+    let user = match sqlx::query_as::<_, EncryptedUserRecord>(
         r#"
-        SELECT id, profile_ciphertext, password_hash, role, is_active
+        SELECT id, profile_ciphertext, password_hash, role, is_active,
+               must_change_password, temporary_password_used_at, password_changed_at
         FROM users
         WHERE email_blind_index = $1
         "#,
     )
-    .bind(email_blind_index)
+    .bind(&email_blind_index)
     .fetch_optional(&state.pool)
     .await?
-    .ok_or_else(|| AppError::unauthorized("invalid email or password"))?;
+    {
+        Some(user) => user,
+        None => {
+            write_audit_log(
+                &state.pool,
+                None,
+                "auth.login.failure",
+                json!({
+                    "email_blind_index": email_blind_index,
+                    "reason": "not_found"
+                }),
+            )
+            .await?;
+            return Err(AppError::unauthorized("invalid email or password"));
+        }
+    };
 
     let user = user.decrypt(&state.crypto)?;
-    if !user.is_active || !verify_password(&payload.password, &user.password_hash)? {
+    if !user.is_active {
+        write_audit_log(
+            &state.pool,
+            Some(user.id),
+            "auth.login.failure",
+            json!({
+                "email_blind_index": email_blind_index,
+                "reason": "inactive"
+            }),
+        )
+        .await?;
         return Err(AppError::unauthorized("invalid email or password"));
+    }
+    if !verify_password(&payload.password, &user.password_hash)? {
+        write_audit_log(
+            &state.pool,
+            Some(user.id),
+            "auth.login.failure",
+            json!({
+                "email_blind_index": email_blind_index,
+                "reason": "invalid_password"
+            }),
+        )
+        .await?;
+        return Err(AppError::unauthorized("invalid email or password"));
+    }
+    if user.must_change_password {
+        if user.temporary_password_used_at.is_some() {
+            write_audit_log(
+                &state.pool,
+                Some(user.id),
+                "auth.login.failure",
+                json!({
+                    "email_blind_index": email_blind_index,
+                    "reason": "temporary_password_already_used"
+                }),
+            )
+            .await?;
+            return Err(AppError::unauthorized(
+                "temporary password was already used; request a new password reset",
+            ));
+        }
+        mark_temporary_password_used(&state, user.id).await?;
     }
 
     let user: UserDto = user.into();
+    write_audit_log(
+        &state.pool,
+        Some(user.id),
+        "auth.login.success",
+        json!({ "user_id": user.id }),
+    )
+    .await?;
     let token = create_token(&user, &state)?;
     Ok(Json(AuthResponse { token, user }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/logout",
+    tag = "auth",
+    responses((status = 204), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn logout(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> Result<StatusCode, AppError> {
+    let token = bearer_token_from_headers(&headers)?;
+    let claims = decode_token(token, &state)?;
+    revoke_token(&state, &claims).await?;
+    let user_id = Uuid::parse_str(&claims.sub).ok();
+    write_audit_log(
+        &state.pool,
+        user_id,
+        "auth.logout",
+        json!({
+            "user_id": claims.sub,
+            "jti": claims.jti
+        }),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/change",
+    tag = "auth",
+    request_body = ChangePasswordRequest,
+    responses((status = 200, body = PasswordUpdateResponse), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn change_password(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<ChangePasswordRequest>,
+) -> Result<Json<PasswordUpdateResponse>, AppError> {
+    let current = crate::auth::find_user_by_id(&state, auth.user.id).await?;
+    if !verify_password(&payload.current_password, &current.password_hash)? {
+        return Err(AppError::unauthorized("current password did not match"));
+    }
+    if verify_password(&payload.new_password, &current.password_hash)? {
+        return Err(AppError::bad_request(
+            "new password must be different from the current password",
+        ));
+    }
+
+    let password_hash = hash_password(&payload.new_password)?;
+    let updated = sqlx::query_as::<_, EncryptedUserRecord>(
+        r#"
+        UPDATE users
+        SET password_hash = $1,
+            must_change_password = false,
+            temporary_password_used_at = NULL,
+            password_changed_at = now(),
+            updated_at = now()
+        WHERE id = $2
+        RETURNING id, profile_ciphertext, password_hash, role, is_active,
+                  must_change_password, temporary_password_used_at, password_changed_at
+        "#,
+    )
+    .bind(password_hash)
+    .bind(auth.user.id)
+    .fetch_one(&state.pool)
+    .await?;
+    write_audit_log(
+        &state.pool,
+        Some(auth.user.id),
+        "account.password_changed",
+        json!({ "user_id": auth.user.id }),
+    )
+    .await?;
+
+    Ok(Json(PasswordUpdateResponse {
+        user: updated.decrypt(&state.crypto)?.into(),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/reset/request",
+    tag = "auth",
+    request_body = PasswordResetRequest,
+    responses((status = 200, body = PasswordResetRequestResponse), (status = 429, body = ErrorResponse))
+)]
+pub async fn request_password_reset(
+    headers: HeaderMap,
+    State(state): State<AppState>,
+    Json(payload): Json<PasswordResetRequest>,
+) -> Result<Json<PasswordResetRequestResponse>, AppError> {
+    enforce_rate_limit(
+        &state,
+        "auth.password_reset.ip",
+        &client_rate_limit_identifier(&headers),
+        state.config.auth_login_rate_limit_attempts,
+    )
+    .await?;
+
+    let email = payload.email.trim().to_lowercase();
+    if let Ok(email_blind_index) = state.crypto.blind_index("users.email.v1", &email) {
+        enforce_rate_limit(
+            &state,
+            "auth.password_reset.email",
+            &email_blind_index,
+            state.config.auth_login_rate_limit_attempts,
+        )
+        .await?;
+
+        if let Some(user_id) = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM users WHERE email_blind_index = $1 AND is_active = true",
+        )
+        .bind(email_blind_index)
+        .fetch_optional(&state.pool)
+        .await?
+        {
+            let reset_token = generate_password_reset_token();
+            let token_blind_index = state
+                .crypto
+                .blind_index("auth.password_reset_token.v1", &reset_token)?;
+            let expires_at = Utc::now() + Duration::minutes(30);
+            sqlx::query(
+                r#"
+                INSERT INTO password_reset_tokens (id, user_id, token_blind_index, purpose, expires_at)
+                VALUES ($1, $2, $3, 'self_service', $4)
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(user_id)
+            .bind(token_blind_index)
+            .bind(expires_at)
+            .execute(&state.pool)
+            .await?;
+
+            return Ok(Json(PasswordResetRequestResponse {
+                message: password_reset_request_message(),
+                delivery: password_reset_delivery(&state),
+                reset_token: (!state.config.app_mode.eq_ignore_ascii_case("production"))
+                    .then_some(reset_token),
+            }));
+        }
+    }
+
+    Ok(Json(PasswordResetRequestResponse {
+        message: password_reset_request_message(),
+        delivery: password_reset_delivery(&state),
+        reset_token: None,
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/reset/confirm",
+    tag = "auth",
+    request_body = PasswordResetConfirmRequest,
+    responses((status = 200, body = PasswordUpdateResponse), (status = 400, body = ErrorResponse))
+)]
+pub async fn confirm_password_reset(
+    State(state): State<AppState>,
+    Json(payload): Json<PasswordResetConfirmRequest>,
+) -> Result<Json<PasswordUpdateResponse>, AppError> {
+    let reset_token = payload.reset_token.trim();
+    if reset_token.is_empty() {
+        return Err(AppError::bad_request("reset token is required"));
+    }
+
+    let password_hash = hash_password(&payload.new_password)?;
+    let token_blind_index = state
+        .crypto
+        .blind_index("auth.password_reset_token.v1", reset_token)?;
+    let mut tx = state.pool.begin().await?;
+    let token = sqlx::query_as::<_, PasswordResetTokenRecord>(
+        r#"
+        SELECT user_id, expires_at, used_at
+        FROM password_reset_tokens
+        WHERE token_blind_index = $1
+        FOR UPDATE
+        "#,
+    )
+    .bind(token_blind_index)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::bad_request("reset token is invalid"))?;
+
+    if token.used_at.is_some() {
+        return Err(AppError::bad_request("reset token was already used"));
+    }
+    if token.expires_at <= Utc::now() {
+        return Err(AppError::bad_request("reset token expired"));
+    }
+
+    let updated = sqlx::query_as::<_, EncryptedUserRecord>(
+        r#"
+        UPDATE users
+        SET password_hash = $1,
+            must_change_password = false,
+            temporary_password_used_at = NULL,
+            password_changed_at = now(),
+            updated_at = now()
+        WHERE id = $2
+          AND is_active = true
+        RETURNING id, profile_ciphertext, password_hash, role, is_active,
+                  must_change_password, temporary_password_used_at, password_changed_at
+        "#,
+    )
+    .bind(password_hash)
+    .bind(token.user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::bad_request("reset token is invalid"))?;
+
+    sqlx::query(
+        r#"
+        UPDATE password_reset_tokens
+        SET used_at = now()
+        WHERE user_id = $1
+          AND used_at IS NULL
+        "#,
+    )
+    .bind(token.user_id)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    write_audit_log(
+        &state.pool,
+        Some(token.user_id),
+        "account.password_changed",
+        json!({
+            "user_id": token.user_id,
+            "source": "password_reset"
+        }),
+    )
+    .await?;
+
+    Ok(Json(PasswordUpdateResponse {
+        user: updated.decrypt(&state.crypto)?.into(),
+    }))
+}
+
+async fn mark_temporary_password_used(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
+    let result = sqlx::query(
+        r#"
+        UPDATE users
+        SET temporary_password_used_at = now(),
+            updated_at = now()
+        WHERE id = $1
+          AND must_change_password = true
+          AND temporary_password_used_at IS NULL
+        "#,
+    )
+    .bind(user_id)
+    .execute(&state.pool)
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::unauthorized(
+            "temporary password was already used; request a new password reset",
+        ));
+    }
+
+    Ok(())
 }
 
 #[utoipa::path(
@@ -766,7 +1200,8 @@ pub async fn update_profile(
         UPDATE users
         SET profile_ciphertext = $1
         WHERE id = $2
-        RETURNING id, profile_ciphertext, password_hash, role, is_active
+        RETURNING id, profile_ciphertext, password_hash, role, is_active,
+                  must_change_password, temporary_password_used_at, password_changed_at
         "#,
     )
     .bind(profile_ciphertext)
@@ -817,6 +1252,64 @@ fn validate_sex_for_bmr(value: Option<&str>) -> Result<Option<String>, AppError>
     } else {
         Err(AppError::bad_request("sex for BMR formula is not supported"))
     }
+}
+
+fn validate_email_address(email: &str, label: &str) -> Result<(), AppError> {
+    if is_valid_email_address(email) {
+        Ok(())
+    } else {
+        Err(AppError::bad_request(format!("{label} is invalid")))
+    }
+}
+
+fn is_valid_email_address(email: &str) -> bool {
+    let email = email.trim();
+    if email.is_empty()
+        || email.len() > 254
+        || email
+            .chars()
+            .any(|character| character.is_control() || character.is_whitespace())
+    {
+        return false;
+    }
+
+    let mut parts = email.split('@');
+    let Some(local) = parts.next() else {
+        return false;
+    };
+    let Some(domain) = parts.next() else {
+        return false;
+    };
+    if parts.next().is_some()
+        || local.is_empty()
+        || domain.is_empty()
+        || local.len() > 64
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+    {
+        return false;
+    }
+
+    let local_allowed = |character: char| {
+        character.is_ascii_alphanumeric() || "!#$%&'*+/=?^_`{|}~.-".contains(character)
+    };
+    if !local.chars().all(local_allowed) {
+        return false;
+    }
+
+    if domain.len() > 253 || !domain.contains('.') {
+        return false;
+    }
+    domain.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    })
 }
 
 #[cfg(test)]
@@ -908,6 +1401,19 @@ mod tests {
         assert_eq!(error.status, StatusCode::BAD_REQUEST);
     }
 
+    #[test]
+    fn validates_email_address_shape() {
+        assert!(is_valid_email_address("tester@example.com"));
+        assert!(is_valid_email_address("first.last+tag@example.co.uk"));
+
+        for value in ["@", "a@", "@example.com", "tester@example", "tester example@example.com", "tester..name@example.com", "tester@-example.com"] {
+            assert!(
+                !is_valid_email_address(value),
+                "{value} should not be accepted as an email address"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn claims_issued_altcha_payload_only_once() {
         let Some(state) = integration_state().await else {
@@ -991,6 +1497,8 @@ mod tests {
             data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
             jwt_secret: "test-secret".to_string(),
             jwt_expiration_seconds: 3600,
+            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
+            max_request_body_bytes: 5 * 1024 * 1024,
             altcha_hmac_secret: "test-altcha-secret".to_string(),
             altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
             auth_rate_limit_window_seconds: 300,

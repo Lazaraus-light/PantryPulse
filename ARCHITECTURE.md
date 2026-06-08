@@ -21,6 +21,7 @@ The frontend is a mobile-first PWA shell built with React, TypeScript, and Vite.
 - Settings-owned admin-only status/diagnostics, theme, profile, and data views
 - Settings-owned editable profile metrics for weight, height, and body fat percentage
 - Settings-owned user invitation creation and revocation
+- Settings-owned password changes and admin-assisted password recovery prompts
 - Settings-owned account export, account import, and password-confirmed account deletion
 - Settings-owned health device bridge token management
 - Settings-owned shopping list management for private and household lists, including barcode scanning
@@ -46,7 +47,7 @@ Frontend code is now organized by app layer:
 The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are separated by product domain:
 
 - `auth`: JWT, password hashing, authenticated extractor
-- `api/auth`: ALTCHA challenge, invitation codes, registration, and login
+- `api/auth`: ALTCHA challenge, invitation codes, registration, login, password changes, and reset-token confirmation
 - `api/foods`: local food database
 - `api/guidance`: goal-aware daily guidance composed from meals, goals, pantry, and recipe suggestions
 - `api/meals`: food logs and daily totals
@@ -60,7 +61,7 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/ocr`: encrypted OCR draft creation and explicit draft confirmation
 - `api/ai`: optional AI food draft creation and AI configuration status
 - `api/households`: encrypted household creation, membership listing, shared meals, recipes, challenges, and analytics
-- `api/admin`: runtime settings, admin-only provider diagnostics, and audit log
+- `api/admin`: runtime settings, admin-only provider diagnostics, user management, temporary password generation, and audit log
 - `api/federation`: federation status guardrails
 - `api/account`: authenticated account export, import, and deletion
 - `health/providers`: adapter interface for future wearable integrations
@@ -92,13 +93,15 @@ Core tables:
 - `recipes`
 - `planned_meals`
 - `recipe_leftovers`
+- `password_reset_tokens`
 - `account_invitations`
 - `auth_altcha_challenges`
 - `auth_rate_limits`
+- `revoked_tokens`
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. User profile metrics such as weight, height, and body fat percentage live in the encrypted user profile payload. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
-Registration creates the first active user as admin and all later users as members. After bootstrap, member registration requires a valid invitation code by default. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers.
+Registration creates the first active user as admin and all later users as members. After bootstrap, member registration requires a valid invitation code by default. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers. JWT sessions carry a per-token `jti`; logout stores that `jti` in `revoked_tokens` until expiry so the bearer token can no longer authenticate.
 
 Account export decrypts the authenticated user's encrypted payloads into a portable `pantrypulse.account_export.v1` JSON file. Account import accepts that file under a newly authenticated account, assigns fresh IDs, remaps restored relationships, and re-encrypts payloads with the active backend key. Raw bridge token secrets and audit log records are not restored.
 
@@ -145,6 +148,8 @@ The Phase 3 implementation provides the review pipeline and draft storage. It in
 The frontend can run Tesseract OCR in the browser and send extracted text to the backend parser. Barcode scanning uses a browser scanner and calls a backend lookup endpoint that checks encrypted local foods first, then returns an Open Food Facts import draft without saving it automatically. The same scanner/lookup behavior is available for today's meals, pantry inventory, and shopping list items.
 
 Abuse-prone operations use the shared `auth_rate_limits` table with HMAC blind-indexed bucket keys. Current throttled surfaces include registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe provider calls, health sample uploads, health provider sync, and account export/import.
+
+The backend also applies an explicit CORS allow-list, a global request body limit, and import section count caps. Rate-limit and revoked-token cleanup run in background tasks rather than on each protected request.
 
 ## Recipe Providers
 

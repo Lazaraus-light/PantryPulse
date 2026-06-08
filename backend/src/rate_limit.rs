@@ -1,5 +1,6 @@
 use axum::http::HeaderMap;
 use sqlx::Row;
+use tokio::time::{interval, Duration};
 
 use crate::{error::AppError, state::AppState};
 
@@ -16,20 +17,9 @@ pub async fn enforce_rate_limit(
     }
 
     let window_seconds = state.config.auth_rate_limit_window_seconds.max(1);
-    let retention_seconds = (window_seconds * RATE_LIMIT_RETENTION_MULTIPLIER).max(3600);
     let bucket_key = state
         .crypto
         .blind_index("auth.rate_limit.v1", &format!("{scope}:{identifier}"))?;
-
-    sqlx::query(
-        r#"
-        DELETE FROM auth_rate_limits
-        WHERE updated_at < now() - ($1::bigint * interval '1 second')
-        "#,
-    )
-    .bind(retention_seconds)
-    .execute(&state.pool)
-    .await?;
 
     let row = sqlx::query(
         r#"
@@ -61,6 +51,35 @@ pub async fn enforce_rate_limit(
             "too many attempts; try again later",
         ));
     }
+
+    Ok(())
+}
+
+pub fn spawn_rate_limit_cleanup(state: AppState) {
+    tokio::spawn(async move {
+        let mut ticker = interval(Duration::from_secs(300));
+        loop {
+            ticker.tick().await;
+            if let Err(error) = cleanup_expired_rate_limits(&state).await {
+                tracing::warn!(?error, "failed to clean expired rate limits");
+            }
+        }
+    });
+}
+
+async fn cleanup_expired_rate_limits(state: &AppState) -> Result<(), AppError> {
+    let window_seconds = state.config.auth_rate_limit_window_seconds.max(1);
+    let retention_seconds = (window_seconds * RATE_LIMIT_RETENTION_MULTIPLIER).max(3600);
+
+    sqlx::query(
+        r#"
+        DELETE FROM auth_rate_limits
+        WHERE updated_at < now() - ($1::bigint * interval '1 second')
+        "#,
+    )
+    .bind(retention_seconds)
+    .execute(&state.pool)
+    .await?;
 
     Ok(())
 }

@@ -1,4 +1,5 @@
 mod api;
+mod audit;
 mod auth;
 mod config;
 mod crypto;
@@ -11,8 +12,18 @@ mod state;
 
 use std::net::SocketAddr;
 
+use axum::{
+    extract::DefaultBodyLimit,
+    http::{
+        header::{AUTHORIZATION, CONTENT_TYPE},
+        HeaderValue, Method,
+    },
+};
 use tokio::net::TcpListener;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{
+    cors::{AllowOrigin, CorsLayer},
+    trace::TraceLayer,
+};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::{config::Config, database::connect, state::AppState};
@@ -38,9 +49,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr: SocketAddr = format!("{}:{}", config.backend_host, config.backend_port).parse()?;
     let state = AppState::new(config, pool)?;
+    let cors = cors_layer(&state.config)?;
+    rate_limit::spawn_rate_limit_cleanup(state.clone());
+    auth::spawn_revoked_token_cleanup(state.clone());
+
     let app = api::router()
+        .layer(DefaultBodyLimit::max(state.config.max_request_body_bytes))
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
+        .layer(cors)
         .with_state(state);
 
     tracing::info!("PantryPulse backend listening on {addr}");
@@ -48,4 +64,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+fn cors_layer(config: &Config) -> Result<CorsLayer, Box<dyn std::error::Error>> {
+    let mut cors = CorsLayer::new()
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+
+    let origins = config
+        .cors_allowed_origins
+        .iter()
+        .map(|origin| origin.parse::<HeaderValue>())
+        .collect::<Result<Vec<_>, _>>()?;
+
+    if !origins.is_empty() {
+        cors = cors.allow_origin(AllowOrigin::list(origins));
+    }
+
+    Ok(cors)
 }

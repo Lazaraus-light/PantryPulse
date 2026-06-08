@@ -8,6 +8,8 @@ export type User = {
   birth_year?: number | null;
   sex_for_bmr?: "male" | "female" | string | null;
   is_admin: boolean;
+  must_change_password: boolean;
+  password_changed_at?: string | null;
   role?: "admin" | string;
 };
 
@@ -31,6 +33,38 @@ export type Invitation = {
 export type CreateInvitationResponse = {
   token: string;
   invitation: Invitation;
+};
+
+export type PasswordResetRequestResponse = {
+  message: string;
+  delivery: string;
+  reset_token?: string | null;
+};
+
+export type PasswordUpdateResponse = {
+  user: User;
+};
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  display_name: string;
+  is_admin: boolean;
+  is_active: boolean;
+  must_change_password: boolean;
+  temporary_password_used_at?: string | null;
+  password_changed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminUsersResponse = {
+  users: AdminUser[];
+};
+
+export type AdminTemporaryPasswordResponse = {
+  temporary_password: string;
+  user: AdminUser;
 };
 
 export type AccountImportResponse = {

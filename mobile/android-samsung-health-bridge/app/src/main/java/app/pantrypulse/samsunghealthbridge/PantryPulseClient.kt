@@ -9,7 +9,7 @@ class PantryPulseClient(
     private val bearerToken: String,
     private val providerId: String = "samsung_health"
 ) {
-    private val samplesUrl = "${baseUrl.trimEnd('/')}/api/health/samples"
+    private val samplesUrl = "${normalizeHttpsBaseUrl(baseUrl)}/api/health/samples"
 
     fun uploadSamples(samples: List<BridgeHealthSample>): Pair<Int, Int> {
         var inserted = 0
@@ -69,5 +69,16 @@ class PantryPulseClient(
     private enum class UploadStatus {
         Inserted,
         Skipped
+    }
+
+    private companion object {
+        fun normalizeHttpsBaseUrl(rawValue: String): String {
+            val normalized = rawValue.trim().trimEnd('/')
+            val url = URL(normalized)
+            require(url.protocol == "https" && !url.host.isNullOrBlank()) {
+                "Backend URL must use HTTPS."
+            }
+            return normalized
+        }
     }
 }

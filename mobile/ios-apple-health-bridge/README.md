@@ -59,6 +59,7 @@ Create a bridge token in PantryPulse under `Settings > Devices`, choose `Apple H
 ```
 
 The raw bridge token is a secret. Store it in the iOS Keychain and never log it.
+The bridge accepts only `https://` backend URLs in pairing payloads.
 
 ## Upload Endpoint
 
