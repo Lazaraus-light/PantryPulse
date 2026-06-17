@@ -73,7 +73,7 @@ For an automated host setup and Docker deployment, see [Automated Docker Deploym
    docker compose up --build
    ```
 
-4. Open `https://localhost:3443`.
+4. Open `https://localhost:3443`. If a Docker Desktop port link opens `http://localhost:3443`, change the scheme to `https://`.
 
 The first active user becomes an admin. Later registrations are normal users and require an invitation code by default. Registration also requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create invitation codes from Settings > Profile.
 

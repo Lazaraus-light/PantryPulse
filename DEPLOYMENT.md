@@ -120,6 +120,8 @@ curl -k https://127.0.0.1:3443/api/health/live
 curl -k https://127.0.0.1:3443/
 ```
 
+Open the app at `https://localhost:3443`. Docker Desktop may show the port as `3443` without the scheme; if it opens `http://localhost:3443`, switch it to `https://localhost:3443`.
+
 View logs:
 
 ```sh
