@@ -375,7 +375,7 @@ export function AdminView({
             </div>
             <dl className="settings-list">
               <div><dt>Frontend</dt><dd>{import.meta.env.PROD ? "production" : "development"}</dd></div>
-              <div><dt>HTTPS</dt><dd>nginx</dd></div>
+              <div><dt>TLS</dt><dd>traefik</dd></div>
             </dl>
           </section>
 

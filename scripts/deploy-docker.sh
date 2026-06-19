@@ -20,7 +20,7 @@ Options:
   --repo-url URL       Clone this GitHub URL if the project is not present.
   --project-dir DIR    Project directory to use or clone into.
   --branch BRANCH      Git branch/tag to checkout after clone or before pull.
-  --host HOSTNAME      Public host for NGINX_SERVER_NAME in a newly created .env.
+  --host HOSTNAME      Public host for NGINX_SERVER_NAME and TRAEFIK_HOST in a newly created .env.
   --yes                Run installers and prompts without asking.
   --skip-install       Only check dependencies; do not install missing tools.
   --no-pull            Do not run git pull when an existing checkout is found.
@@ -281,6 +281,15 @@ compose() {
   fi
 }
 
+ensure_traefik_network() {
+  if docker network inspect traefik >/dev/null 2>&1; then
+    return 0
+  fi
+
+  log "Creating Docker network 'traefik' for Compose."
+  docker network create traefik >/dev/null
+}
+
 default_project_dir() {
   if [[ -f "$SCRIPT_ROOT/docker-compose.yml" ]]; then
     printf '%s\n' "$SCRIPT_ROOT"
@@ -358,15 +367,15 @@ prepare_env() {
   log "Creating .env with generated local secrets."
   cp "$PROJECT_DIR/.env.example" "$env_file"
 
-  local postgres_password jwt_secret data_key altcha_secret altcha_key redirect_port
+  local postgres_password jwt_secret data_key altcha_secret altcha_key public_host
   postgres_password="$(random_hex 24)"
   jwt_secret="$(random_hex 32)"
   data_key="$(random_base64 32)"
   altcha_secret="$(random_hex 32)"
   altcha_key="$(random_hex 32)"
-  redirect_port="3443"
-  if [[ "$HOST_NAME" != "_" && -n "$HOST_NAME" ]]; then
-    redirect_port="443"
+  public_host="$HOST_NAME"
+  if [[ -z "$public_host" || "$public_host" == "_" ]]; then
+    public_host="pantrypulse.gramzon.no"
   fi
 
   set_env_value "$env_file" APP_MODE production
@@ -378,8 +387,11 @@ prepare_env() {
   set_env_value "$env_file" ALTCHA_HMAC_KEY_SECRET "$altcha_key"
   set_env_value "$env_file" ALLOW_PUBLIC_REGISTRATION false
   set_env_value "$env_file" REGISTRATION_MODE first_user_then_invite
-  set_env_value "$env_file" NGINX_SERVER_NAME "$HOST_NAME"
-  set_env_value "$env_file" NGINX_HTTPS_REDIRECT_PORT "$redirect_port"
+  set_env_value "$env_file" LOCAL_FRONTEND_BIND 127.0.0.1
+  set_env_value "$env_file" LOCAL_FRONTEND_PORT 3000
+  set_env_value "$env_file" NGINX_SERVER_NAME "$public_host"
+  set_env_value "$env_file" TRAEFIK_HOST "$public_host"
+  set_env_value "$env_file" TRAEFIK_CERTRESOLVER letsencrypt
 
   warn "Back up $env_file and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
 }
@@ -400,14 +412,14 @@ check_health() {
 
   log "Checking backend API proxy and frontend health."
   for _ in $(seq 1 30); do
-    if curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null 2>&1; then
+    if curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
 
-  curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null || warn "Backend API proxy health check failed."
-  curl -k -fsS https://127.0.0.1:3443/ >/dev/null || warn "Frontend HTTPS check failed."
+  curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null || warn "Backend API proxy health check failed."
+  curl -fsS http://127.0.0.1:3000/ >/dev/null || warn "Frontend HTTP check failed."
 }
 
 main() {
@@ -417,12 +429,13 @@ main() {
   wait_for_docker
   prepare_project
   prepare_env
+  ensure_traefik_network
   deploy_stack
   check_health
 
   log "PantryPulse deploy finished."
-  printf 'Frontend: https://localhost:3443\n'
-  printf 'API:      https://localhost:3443/api\n'
+  printf 'Frontend: http://localhost:3000\n'
+  printf 'API:      http://localhost:3000/api\n'
 }
 
 main "$@"

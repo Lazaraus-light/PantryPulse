@@ -8,6 +8,7 @@ HOST_SUPPLIED=false
 DETACHED=true
 BUILD=true
 SKIP_HEALTH=false
+ENV_ONLY=false
 
 usage() {
   cat <<'USAGE'
@@ -21,10 +22,11 @@ This script does not install dependencies and does not clone or pull Git.
 Options:
   --env-file PATH      Environment file to create/update. Defaults to .env.
   --app-mode MODE      APP_MODE for a newly created .env. Defaults to production.
-  --host HOSTNAME      Set NGINX_SERVER_NAME and HTTPS redirect port.
+  --host HOSTNAME      Set NGINX_SERVER_NAME and TRAEFIK_HOST.
   --foreground         Run docker compose in the foreground instead of detached.
   --no-build           Run compose without --build.
   --skip-health        Skip HTTP health checks after detached startup.
+  --env-only           Create/update the env file without running Docker Compose.
   -h, --help           Show this help.
 
 Examples:
@@ -62,6 +64,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-health)
       SKIP_HEALTH=true
+      shift
+      ;;
+    --env-only)
+      ENV_ONLY=true
       shift
       ;;
     -h|--help)
@@ -110,6 +116,16 @@ compose() {
   else
     die "Docker Compose is not available. Install Docker Desktop or Docker Engine with the Compose plugin."
   fi
+}
+
+ensure_traefik_network() {
+  have docker || die "Docker is not available."
+  if docker network inspect traefik >/dev/null 2>&1; then
+    return 0
+  fi
+
+  log "Creating Docker network 'traefik' for Compose."
+  docker network create traefik >/dev/null
 }
 
 random_hex() {
@@ -229,7 +245,7 @@ create_or_populate_env() {
   set_if_missing POSTGRES_DB pantrypulse
   set_if_missing POSTGRES_USER pantrypulse
 
-  local postgres_password postgres_user postgres_db database_url redirect_port
+  local postgres_password postgres_user postgres_db database_url
   postgres_password="$(get_env_value POSTGRES_PASSWORD)"
   if [[ -z "$postgres_password" || "$postgres_password" == "pantrypulse" ]]; then
     postgres_password="$(random_hex 24)"
@@ -288,17 +304,16 @@ create_or_populate_env() {
   set_if_missing AI_PROVIDER_ENDPOINT ""
   set_if_missing VITE_API_BASE_URL /api
 
-  redirect_port="3443"
-  if [[ "$HOST_NAME" != "_" && -n "$HOST_NAME" ]]; then
-    redirect_port="443"
-  fi
+  set_if_missing LOCAL_FRONTEND_BIND 127.0.0.1
+  set_if_missing LOCAL_FRONTEND_PORT 3000
+  set_if_missing TRAEFIK_CERTRESOLVER letsencrypt
 
-  if [[ "$HOST_SUPPLIED" == true || "$created" == true ]]; then
+  if [[ "$HOST_SUPPLIED" == true ]]; then
     set_env_value NGINX_SERVER_NAME "$HOST_NAME"
-    set_env_value NGINX_HTTPS_REDIRECT_PORT "$redirect_port"
+    set_env_value TRAEFIK_HOST "$HOST_NAME"
   else
-    set_if_missing NGINX_SERVER_NAME _
-    set_if_missing NGINX_HTTPS_REDIRECT_PORT 3443
+    set_if_placeholder NGINX_SERVER_NAME pantrypulse.gramzon.no "" "_"
+    set_if_placeholder TRAEFIK_HOST "$(get_env_value NGINX_SERVER_NAME)" "" "_"
   fi
 
   warn "Back up $ENV_FILE and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
@@ -334,21 +349,42 @@ check_health() {
   fi
 
   log "Checking backend API proxy and frontend health."
+  local local_port
+  local_port="$(get_env_value LOCAL_FRONTEND_PORT)"
+  [[ -n "$local_port" ]] || local_port=3000
+
   for _ in $(seq 1 30); do
-    if curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null 2>&1; then
+    if curl -fsS "http://127.0.0.1:${local_port}/api/health/live" >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
 
-  curl -k -fsS https://127.0.0.1:3443/api/health/live >/dev/null || warn "Backend API proxy health check failed."
-  curl -k -fsS https://127.0.0.1:3443/ >/dev/null || warn "Frontend HTTPS check failed."
+  curl -fsS "http://127.0.0.1:${local_port}/api/health/live" >/dev/null || warn "Backend API proxy health check failed."
+  curl -fsS "http://127.0.0.1:${local_port}/" >/dev/null || warn "Frontend HTTP check failed."
+}
+
+print_urls() {
+  local local_port traefik_host
+  local_port="$(get_env_value LOCAL_FRONTEND_PORT)"
+  [[ -n "$local_port" ]] || local_port=3000
+  traefik_host="$(get_env_value TRAEFIK_HOST)"
+
+  printf 'Frontend: http://localhost:%s\n' "$local_port"
+  printf 'API:      http://localhost:%s/api\n' "$local_port"
+  if [[ -n "$traefik_host" && "$traefik_host" != "_" ]]; then
+    printf 'Traefik:  https://%s\n' "$traefik_host"
+  fi
 }
 
 create_or_populate_env
+if [[ "$ENV_ONLY" == true ]]; then
+  log "Environment file is ready: $ENV_FILE"
+  exit 0
+fi
+ensure_traefik_network
 run_compose
 check_health
 
 log "Compose startup finished."
-printf 'Frontend: https://localhost:3443\n'
-printf 'API:      https://localhost:3443/api\n'
+print_urls

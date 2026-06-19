@@ -11,8 +11,8 @@ PantryPulse is designed to run as a self-hosted Docker Compose stack. A k3s/Kube
 - Replace the default PostgreSQL password.
 - Set `APP_MODE=production`.
 - Keep `FEDERATION_ENABLED=false` unless federation is explicitly configured.
-- Use TLS for the frontend, either with the built-in nginx HTTPS listener or an external TLS reverse proxy.
-- Replace the frontend container's local self-signed fallback certificate with a real certificate.
+- Terminate public TLS at Traefik and route to the frontend service over HTTP port `80`.
+- Confirm the external Docker network or k3s ingress class used by Traefik exists before deploying.
 - Back up the PostgreSQL volume.
 - Keep `.env` out of source control.
 - Keep `AI_ASSIST_ENABLED=false` unless an approved local or custom provider is configured.
@@ -69,7 +69,7 @@ Windows clone-and-deploy example:
 
 The scripts check for Git and Docker Compose. On macOS they use Homebrew and Docker Desktop; on Linux they use the system package manager plus Docker's official installer when Docker is missing; on Windows they use `winget` or Chocolatey and Docker Desktop. Docker Desktop may still require a manual first launch, license acceptance, WSL setup, or reboot before the deployment can complete.
 
-When `.env` does not exist, the scripts copy `.env.example`, generate local production secrets, keep registration invite-only, and set `NGINX_SERVER_NAME` from `--host` or `-HostName`. Existing `.env` files are reused and secrets are not rotated.
+When `.env` does not exist, the scripts copy `.env.example`, generate local production secrets, keep registration invite-only, and set `NGINX_SERVER_NAME`/`TRAEFIK_HOST` from `--host` or `-HostName`. Existing `.env` files are reused and secrets are not rotated.
 
 ## Env And Compose Helper
 
@@ -82,45 +82,93 @@ Use [scripts/create-env-and-compose.sh](scripts/create-env-and-compose.sh) when 
 Set the public host while creating or updating `.env`:
 
 ```sh
-./scripts/create-env-and-compose.sh --host pantrypulse.example.com
+./scripts/create-env-and-compose.sh --host pantrypulse.gramzon.no
 ```
 
-The helper copies `.env.example` when `.env` is missing, replaces default placeholder secrets with generated values, keeps invite-only registration defaults, runs `docker compose up --build -d`, and checks the local backend/frontend health endpoints. Existing non-placeholder secrets are preserved.
+The helper copies `.env.example` when the env file is missing, replaces default placeholder secrets with generated values, keeps invite-only registration defaults, runs `docker compose up --build -d`, and checks the local backend/frontend health endpoints. Existing non-placeholder secrets are preserved. Use `--env-only` when you only want to create or update the env file.
 
 ## Docker Compose Deployment
 
+Create a production env file without starting containers:
+
 ```sh
-cp .env.example .env
-openssl rand -base64 32
-openssl rand -hex 32
+scripts/create-env-and-compose.sh \
+  --env-file .env.production \
+  --host pantrypulse.gramzon.no \
+  --env-only
 ```
 
-Edit `.env` before starting:
+Review `.env.production` before starting:
 
-- Set `APP_MODE=production`.
-- Set `JWT_SECRET` to a long random value.
-- Set `DATA_ENCRYPTION_KEY` to the `openssl rand -base64 32` output.
-- Replace the PostgreSQL password.
-- Set `NGINX_SERVER_NAME` and `NGINX_HTTPS_REDIRECT_PORT` for the public host.
+- Confirm `APP_MODE=production`.
+- Confirm `JWT_SECRET` is a long random value.
+- Confirm `DATA_ENCRYPTION_KEY` is a base64-encoded 32-byte key.
+- Confirm the PostgreSQL password is not the default.
+- Confirm `NGINX_SERVER_NAME` and `TRAEFIK_HOST` are `pantrypulse.gramzon.no`.
+- Keep `LOCAL_FRONTEND_BIND=127.0.0.1` and `LOCAL_FRONTEND_PORT=3000` for local-only host access.
+- Set `TRAEFIK_CERTRESOLVER=letsencrypt` unless your Traefik instance uses a different resolver name.
 - Keep `ALLOW_PUBLIC_REGISTRATION=false` and `REGISTRATION_MODE=first_user_then_invite` for invite-only beta.
-- Set `CORS_ALLOWED_ORIGINS` only when a separate browser origin must call the API directly. Same-origin nginx proxy deployments can leave it empty.
+- Set `CORS_ALLOWED_ORIGINS` only when a separate browser origin must call the API directly. Same-origin Traefik deployments can leave it empty.
 
 Build and start:
 
 ```sh
-docker compose build
-docker compose up --build -d
-docker compose ps
+docker network create traefik 2>/dev/null || true
+docker compose --env-file .env.production build
+docker compose --env-file .env.production up --build -d
+docker compose --env-file .env.production ps
 ```
 
 Check health:
 
 ```sh
-curl -k https://127.0.0.1:3443/api/health/live
-curl -k https://127.0.0.1:3443/
+curl http://127.0.0.1:3000/api/health/live
+curl http://127.0.0.1:3000/
 ```
 
-Open the app at `https://localhost:3443`. Docker Desktop may show the port as `3443` without the scheme; if it opens `http://localhost:3443`, switch it to `https://localhost:3443`.
+Open the local app at `http://localhost:3000`. Public access should be through Traefik at `https://$TRAEFIK_HOST`.
+
+## GitHub Repository Secrets
+
+For `github.com/lazaraus-light/PantryPulse`, use the GitHub Actions secrets page:
+
+```text
+https://github.com/lazaraus-light/PantryPulse/settings/secrets/actions
+```
+
+Runtime secrets that should match the production `.env` values:
+
+- `POSTGRES_PASSWORD`
+- `JWT_SECRET`
+- `DATA_ENCRYPTION_KEY`
+- `ALTCHA_HMAC_SECRET`
+- `ALTCHA_HMAC_KEY_SECRET`
+
+Generate an ignored production env file and validate without printing secrets:
+
+```sh
+scripts/create-env-and-compose.sh \
+  --env-file .env.production \
+  --host pantrypulse.gramzon.no \
+  --env-only
+
+scripts/sync-github-secrets.sh \
+  --repo lazaraus-light/PantryPulse \
+  --env-file .env.production \
+  --dry-run
+```
+
+Then set the repository secrets with GitHub CLI:
+
+```sh
+gh auth login -h github.com
+
+scripts/sync-github-secrets.sh \
+  --repo lazaraus-light/PantryPulse \
+  --env-file .env.production
+```
+
+This helper only sets runtime application secrets. If you later add a GitHub Actions SSH deploy workflow, add deployment secrets such as `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, and `DEPLOY_PATH` separately.
 
 View logs:
 
@@ -136,7 +184,7 @@ Stop the stack:
 docker compose down
 ```
 
-The frontend listens on HTTPS port `3443`; HTTP port `3000` redirects to HTTPS. In Docker Compose, the backend listens on the internal service port `8080` and is reached through the frontend `/api` proxy rather than a host port binding.
+The frontend listens on HTTP port `80` inside the container and is bound to `127.0.0.1:3000` for local testing. In Docker Compose, the backend listens on the internal service port `8080` and is not bound to a host port. Production Traefik routes `https://$TRAEFIK_HOST/api` directly to the backend and all other `https://$TRAEFIK_HOST` traffic to the frontend over the external Docker network named `traefik`.
 
 ## k3s Deployment
 
@@ -187,17 +235,8 @@ Edit [deploy/k3s/pantrypulse.yaml](deploy/k3s/pantrypulse.yaml):
 - Replace backend and frontend image names.
 - Replace all values in `pantrypulse-secrets`.
 - Replace `pantrypulse.example.com`.
-- Replace `pantrypulse-tls` if your TLS secret has a different name.
+- Replace `letsencrypt` if your Traefik cert resolver has a different name.
 - Keep backend replicas at `1` while `RUN_MIGRATIONS=true`.
-
-Create TLS secret if you are not using cert-manager:
-
-```sh
-kubectl create namespace pantrypulse
-kubectl -n pantrypulse create secret tls pantrypulse-tls \
-  --cert=/path/to/fullchain.pem \
-  --key=/path/to/privkey.pem
-```
 
 Deploy and wait for rollout:
 
@@ -226,21 +265,17 @@ Then open `http://127.0.0.1:8088`.
 
 ## TLS And Reverse Proxy
 
-The frontend nginx image generates a self-signed localhost certificate for local testing. For production, mount a real certificate over:
+The frontend nginx container serves HTTP only. Traefik should own public TLS, certificate renewal, and HTTPS entrypoints.
 
-```text
-/etc/nginx/certs/fullchain.pem
-/etc/nginx/certs/privkey.pem
-```
-
-Set these environment values for public deployments:
+For Docker Compose, the backend and frontend services include labels equivalent to:
 
 ```sh
 NGINX_SERVER_NAME=pantrypulse.example.com
-NGINX_HTTPS_REDIRECT_PORT=443
+TRAEFIK_HOST=pantrypulse.example.com
+TRAEFIK_CERTRESOLVER=letsencrypt
 ```
 
-If you terminate TLS at an external reverse proxy instead, forward HTTPS traffic to `frontend:443` or host port `3443`. The frontend container proxies `/api/*` to the backend service.
+Traefik must be attached to an external Docker network named `traefik`. The Compose labels pin `traefik.docker.network=traefik`, route `websecure` `/api` traffic for `TRAEFIK_HOST` to backend port `8080`, and route the remaining host traffic to frontend port `80`. The frontend container keeps a local `/api` fallback proxy so `http://localhost:3000` works without a local Traefik instance.
 
 ## Raspberry Pi Notes
 

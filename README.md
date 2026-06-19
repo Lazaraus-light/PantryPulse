@@ -41,7 +41,7 @@ Start here, then move into the document that matches the task:
 | [API.md](API.md) | REST endpoint inventory, request behavior, auth requirements, and provider notes. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Frontend/backend structure, data model, encryption boundaries, provider architecture, and privacy defaults. |
 | [SECURITY.md](SECURITY.md) | Security model, encrypted-at-rest data classes, operator requirements, known gaps, and privacy guardrails. |
-| [DOCKER.md](DOCKER.md) | Docker Compose services, environment variables, build/run commands, and container TLS behavior. |
+| [DOCKER.md](DOCKER.md) | Docker Compose services, environment variables, build/run commands, and Traefik routing behavior. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Automated Docker deployment scripts, production checklist, TLS/reverse proxy setup, Raspberry Pi notes, and database backup/restore. |
 | [deploy/k3s/README.md](deploy/k3s/README.md) | k3s/Kubernetes manifest setup, image build/import flow, Traefik ingress, TLS, rollout checks, and backup commands. |
 | [PROGRESS.md](PROGRESS.md) | Current implementation status, completed phases, API/database changes, verification history, and known issues. |
@@ -73,7 +73,7 @@ For an automated host setup and Docker deployment, see [Automated Docker Deploym
    docker compose up --build
    ```
 
-4. Open `https://localhost:3443`. If a Docker Desktop port link opens `http://localhost:3443`, change the scheme to `https://`.
+4. Open `http://localhost:3000`.
 
 The first active user becomes an admin. Later registrations are normal users and require an invitation code by default. Registration also requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create invitation codes from Settings > Profile.
 
@@ -83,9 +83,9 @@ The encryption migration intentionally refuses to run if plaintext rows already 
 
 ## Services
 
-- Frontend: `https://localhost:3443` (`http://localhost:3000` redirects to HTTPS)
-- Backend API through frontend proxy: `https://localhost:3443/api`
-- OpenAPI JSON through frontend proxy: `https://localhost:3443/api/docs/openapi.json`
+- Frontend: `http://localhost:3000`
+- Backend API locally through the frontend fallback proxy: `http://localhost:3000/api`
+- OpenAPI JSON locally through the frontend fallback proxy: `http://localhost:3000/api/docs/openapi.json`
 - PostgreSQL: internal Docker service `postgres`
 
 ## Local Development

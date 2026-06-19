@@ -1,16 +1,79 @@
+# Dependencies and build outputs
 node_modules/
 dist/
 target/
+mobile/**/.gradle/
+mobile/**/build/
+
+# Runtime env files and local secrets
 .env
 .env.*
 !.env.example
+*.env
+.envrc
+*.local
+*.secret
+secrets/
+.npmrc
+.netrc
+.cargo/credentials
+.cargo/credentials.toml
+
+# SSH keys, TLS certs, and signing material
+**/id_rsa*
+**/id_ed25519*
+**/id_ecdsa*
+**/id_dsa*
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+AuthKey_*.p8
+key.properties
+keystore.properties
+
+# Local deploy and cluster credentials
+.kube/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+
+# Database dumps, backups, and generated data
+backups/
+postgres_data/
+*.dump
+*.backup
+*.pgdump
+*.sqlite
+*.sqlite3
+*.db
+pantrypulse*.sql
+
+# Proprietary or large vendor SDK binaries
+/samsung health sdk/
+*.apk
+*.aar
+*.tar
+*.tar.gz
+*.tgz
+
+# Logs and local tool output
 *.log
-.DS_Store
 coverage/
 test-results/
 playwright-report/
+
+# Editor and OS files
+.DS_Store
 .vscode/
 .idea/
-mobile/**/.gradle/
-mobile/**/build/
 mobile/**/local.properties
+
+# Local one-off secret helper copies
+setup-github-secrets.sh
+scripts/setup-github-secrets.sh

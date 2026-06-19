@@ -62,25 +62,44 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.pantrypulse-api.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.pantrypulse-api.entrypoints=websecure"
+      - "traefik.http.routers.pantrypulse-api.tls=true"
+      - "traefik.http.routers.pantrypulse-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse-api.priority=100"
+      - "traefik.http.services.pantrypulse-api.loadbalancer.server.port=8080"
     networks:
       - internal
+      - traefik
 
   frontend:
+    container_name: pantrypulse_gramzon_no
     build:
       context: ./frontend
       args:
         VITE_API_BASE_URL: /api
     environment:
-      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-_}
-      NGINX_HTTPS_REDIRECT_PORT: ${NGINX_HTTPS_REDIRECT_PORT:-3443}
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-pantrypulse.gramzon.no}
     restart: unless-stopped
     depends_on:
       - backend
     ports:
-      - "3000:80"
-      - "3443:443"
+      - "${LOCAL_FRONTEND_BIND:-127.0.0.1}:${LOCAL_FRONTEND_PORT:-3000}:80"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.pantrypulse.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`)"
+      - "traefik.http.routers.pantrypulse.entrypoints=websecure"
+      - "traefik.http.routers.pantrypulse.tls=true"
+      - "traefik.http.routers.pantrypulse.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse.priority=1"
+      - "traefik.http.services.pantrypulse.loadbalancer.server.port=80"
     networks:
       - internal
+      - traefik
 
 volumes:
   postgres_data:
@@ -88,3 +107,5 @@ volumes:
 networks:
   internal:
     driver: bridge
+  traefik:
+    external: true

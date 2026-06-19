@@ -9,11 +9,11 @@ KUBECONFIG_PATH="${PANTRYPULSE_KUBECONFIG:-}"
 HOST_VALUE="${PANTRYPULSE_HOST_NAME:-}"
 BACKEND_IMAGE_VALUE="${PANTRYPULSE_K3S_BACKEND_IMAGE:-}"
 FRONTEND_IMAGE_VALUE="${PANTRYPULSE_K3S_FRONTEND_IMAGE:-}"
-TLS_SECRET_VALUE="${PANTRYPULSE_K3S_TLS_SECRET:-}"
 NAMESPACE_VALUE="${PANTRYPULSE_K3S_NAMESPACE:-}"
 STORAGE_SIZE_VALUE="${PANTRYPULSE_K3S_POSTGRES_STORAGE_SIZE:-}"
 INGRESS_CLASS_VALUE="${PANTRYPULSE_K3S_INGRESS_CLASS:-}"
 TRAEFIK_ENTRYPOINT_VALUE="${PANTRYPULSE_K3S_TRAEFIK_ENTRYPOINT:-}"
+TRAEFIK_CERTRESOLVER_VALUE="${PANTRYPULSE_K3S_TRAEFIK_CERTRESOLVER:-}"
 RENDER_ONLY=""
 SKIP_ROLLOUT=false
 SKIP_STATUS=false
@@ -34,11 +34,12 @@ Options:
   --host HOSTNAME          Public ingress host and NGINX_SERVER_NAME.
   --backend-image IMAGE    Backend image already available to the cluster.
   --frontend-image IMAGE   Frontend image already available to the cluster.
-  --tls-secret NAME        Kubernetes TLS secret name. Defaults to pantrypulse-tls.
   --namespace NAME         Kubernetes namespace. Defaults to pantrypulse.
   --storage-size SIZE      PostgreSQL PVC request. Defaults to 10Gi.
   --ingress-class NAME     Ingress class. Defaults to traefik.
   --traefik-entrypoint EP  Traefik router entrypoint. Defaults to websecure.
+  --traefik-certresolver NAME
+                           Traefik TLS cert resolver. Defaults to letsencrypt.
   --kubectl COMMAND        kubectl command. Defaults to kubectl, then k3s kubectl.
   --context NAME           kubectl context.
   --kubeconfig PATH        kubeconfig path.
@@ -89,11 +90,6 @@ while [[ $# -gt 0 ]]; do
       FRONTEND_IMAGE_VALUE="$2"
       shift 2
       ;;
-    --tls-secret)
-      [[ $# -ge 2 && -n "${2:-}" ]] || { echo "Missing value for --tls-secret" >&2; usage; exit 2; }
-      TLS_SECRET_VALUE="$2"
-      shift 2
-      ;;
     --namespace)
       [[ $# -ge 2 && -n "${2:-}" ]] || { echo "Missing value for --namespace" >&2; usage; exit 2; }
       NAMESPACE_VALUE="$2"
@@ -112,6 +108,11 @@ while [[ $# -gt 0 ]]; do
     --traefik-entrypoint)
       [[ $# -ge 2 && -n "${2:-}" ]] || { echo "Missing value for --traefik-entrypoint" >&2; usage; exit 2; }
       TRAEFIK_ENTRYPOINT_VALUE="$2"
+      shift 2
+      ;;
+    --traefik-certresolver)
+      [[ $# -ge 2 && -n "${2:-}" ]] || { echo "Missing value for --traefik-certresolver" >&2; usage; exit 2; }
+      TRAEFIK_CERTRESOLVER_VALUE="$2"
       shift 2
       ;;
     --kubectl)
@@ -381,19 +382,19 @@ create_or_populate_env() {
 
   [[ -n "$BACKEND_IMAGE_VALUE" ]] && set_env_value K3S_BACKEND_IMAGE "$BACKEND_IMAGE_VALUE"
   [[ -n "$FRONTEND_IMAGE_VALUE" ]] && set_env_value K3S_FRONTEND_IMAGE "$FRONTEND_IMAGE_VALUE"
-  [[ -n "$TLS_SECRET_VALUE" ]] && set_env_value K3S_TLS_SECRET "$TLS_SECRET_VALUE"
   [[ -n "$NAMESPACE_VALUE" ]] && set_env_value K3S_NAMESPACE "$NAMESPACE_VALUE"
   [[ -n "$STORAGE_SIZE_VALUE" ]] && set_env_value K3S_POSTGRES_STORAGE_SIZE "$STORAGE_SIZE_VALUE"
   [[ -n "$INGRESS_CLASS_VALUE" ]] && set_env_value K3S_INGRESS_CLASS "$INGRESS_CLASS_VALUE"
   [[ -n "$TRAEFIK_ENTRYPOINT_VALUE" ]] && set_env_value K3S_TRAEFIK_ENTRYPOINT "$TRAEFIK_ENTRYPOINT_VALUE"
+  [[ -n "$TRAEFIK_CERTRESOLVER_VALUE" ]] && set_env_value K3S_TRAEFIK_CERTRESOLVER "$TRAEFIK_CERTRESOLVER_VALUE"
 
   set_if_missing K3S_BACKEND_IMAGE ghcr.io/your-org/pantrypulse-backend:latest
   set_if_missing K3S_FRONTEND_IMAGE ghcr.io/your-org/pantrypulse-frontend:latest
-  set_if_missing K3S_TLS_SECRET pantrypulse-tls
   set_if_missing K3S_NAMESPACE pantrypulse
   set_if_missing K3S_POSTGRES_STORAGE_SIZE 10Gi
   set_if_missing K3S_INGRESS_CLASS traefik
   set_if_missing K3S_TRAEFIK_ENTRYPOINT websecure
+  set_if_missing K3S_TRAEFIK_CERTRESOLVER letsencrypt
 
   warn "Back up $ENV_FILE and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
 }
@@ -443,10 +444,10 @@ render_manifest() {
     -v K3S_NAMESPACE="$(require_env_value K3S_NAMESPACE)" \
     -v K3S_BACKEND_IMAGE="$(require_env_value K3S_BACKEND_IMAGE)" \
     -v K3S_FRONTEND_IMAGE="$(require_env_value K3S_FRONTEND_IMAGE)" \
-    -v K3S_TLS_SECRET="$(require_env_value K3S_TLS_SECRET)" \
     -v K3S_POSTGRES_STORAGE_SIZE="$(require_env_value K3S_POSTGRES_STORAGE_SIZE)" \
     -v K3S_INGRESS_CLASS="$(require_env_value K3S_INGRESS_CLASS)" \
     -v K3S_TRAEFIK_ENTRYPOINT="$(require_env_value K3S_TRAEFIK_ENTRYPOINT)" \
+    -v K3S_TRAEFIK_CERTRESOLVER="$(require_env_value K3S_TRAEFIK_CERTRESOLVER)" \
     -v POSTGRES_PASSWORD="$(require_env_value POSTGRES_PASSWORD)" \
     -v JWT_SECRET="$(require_env_value JWT_SECRET)" \
     -v DATA_ENCRYPTION_KEY="$(require_env_value DATA_ENCRYPTION_KEY)" \
@@ -555,9 +556,8 @@ render_manifest() {
     /^  NGINX_SERVER_NAME:/ { print "  NGINX_SERVER_NAME: " q(NGINX_SERVER_NAME); next }
     /^    kubernetes[.]io\/ingress[.]class:/ { print "    kubernetes.io/ingress.class: " K3S_INGRESS_CLASS; next }
     /^    traefik[.]ingress[.]kubernetes[.]io\/router[.]entrypoints:/ { print "    traefik.ingress.kubernetes.io/router.entrypoints: " K3S_TRAEFIK_ENTRYPOINT; next }
+    /^    traefik[.]ingress[.]kubernetes[.]io\/router[.]tls[.]certresolver:/ { print "    traefik.ingress.kubernetes.io/router.tls.certresolver: " K3S_TRAEFIK_CERTRESOLVER; next }
     /^  ingressClassName:/ { print "  ingressClassName: " K3S_INGRESS_CLASS; next }
-    /^        - pantrypulse[.]example[.]com$/ { print "        - " q(NGINX_SERVER_NAME); next }
-    /^      secretName: pantrypulse-tls$/ { print "      secretName: " K3S_TLS_SECRET; next }
     /^    - host: pantrypulse[.]example[.]com$/ { print "    - host: " q(NGINX_SERVER_NAME); next }
     /^            storage: 10Gi$/ { print "            storage: " K3S_POSTGRES_STORAGE_SIZE; next }
     /^          image: ghcr[.]io\/your-org\/pantrypulse-backend:latest$/ { print "          image: " q(K3S_BACKEND_IMAGE); next }

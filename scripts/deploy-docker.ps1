@@ -123,6 +123,16 @@ function Test-DockerCompose {
   return $LASTEXITCODE -eq 0
 }
 
+function Ensure-TraefikNetwork {
+  & docker network inspect traefik *> $null
+  if ($LASTEXITCODE -eq 0) {
+    return
+  }
+
+  Write-Step "Creating Docker network 'traefik' for Compose."
+  Invoke-Checked "docker" @("network", "create", "traefik")
+}
+
 function Start-DockerDesktop {
   $candidates = @(
     "$env:ProgramFiles\Docker\Docker\Docker Desktop.exe",
@@ -264,9 +274,9 @@ function Prepare-Env {
   $dataKey = New-Base64Secret 32
   $altchaSecret = New-HexSecret 32
   $altchaKey = New-HexSecret 32
-  $redirectPort = "3443"
-  if (($HostName -ne "_") -and (-not [string]::IsNullOrWhiteSpace($HostName))) {
-    $redirectPort = "443"
+  $publicHost = $HostName
+  if ([string]::IsNullOrWhiteSpace($publicHost) -or ($publicHost -eq "_")) {
+    $publicHost = "pantrypulse.gramzon.no"
   }
 
   Set-EnvValue $envFile "APP_MODE" "production"
@@ -278,8 +288,11 @@ function Prepare-Env {
   Set-EnvValue $envFile "ALTCHA_HMAC_KEY_SECRET" $altchaKey
   Set-EnvValue $envFile "ALLOW_PUBLIC_REGISTRATION" "false"
   Set-EnvValue $envFile "REGISTRATION_MODE" "first_user_then_invite"
-  Set-EnvValue $envFile "NGINX_SERVER_NAME" $HostName
-  Set-EnvValue $envFile "NGINX_HTTPS_REDIRECT_PORT" $redirectPort
+  Set-EnvValue $envFile "LOCAL_FRONTEND_BIND" "127.0.0.1"
+  Set-EnvValue $envFile "LOCAL_FRONTEND_PORT" "3000"
+  Set-EnvValue $envFile "NGINX_SERVER_NAME" $publicHost
+  Set-EnvValue $envFile "TRAEFIK_HOST" $publicHost
+  Set-EnvValue $envFile "TRAEFIK_CERTRESOLVER" "letsencrypt"
 
   Write-Warn "Back up $envFile and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
 }
@@ -304,26 +317,26 @@ function Deploy-Stack {
 function Check-Health {
   Write-Step "Checking backend API proxy and frontend health."
   if (-not (Test-Command curl.exe)) {
-    Write-Warn "curl.exe is unavailable; skipping HTTPS health checks."
+    Write-Warn "curl.exe is unavailable; skipping HTTP health checks."
     return
   }
 
   for ($i = 0; $i -lt 30; $i++) {
-    & curl.exe -k -fsS https://127.0.0.1:3443/api/health/live *> $null
+    & curl.exe -fsS http://127.0.0.1:3000/api/health/live *> $null
     if ($LASTEXITCODE -eq 0) {
       break
     }
     Start-Sleep -Seconds 2
   }
 
-  & curl.exe -k -fsS https://127.0.0.1:3443/api/health/live *> $null
+  & curl.exe -fsS http://127.0.0.1:3000/api/health/live *> $null
   if ($LASTEXITCODE -ne 0) {
     Write-Warn "Backend API proxy health check failed."
   }
 
-  & curl.exe -k -fsS https://127.0.0.1:3443/ *> $null
+  & curl.exe -fsS http://127.0.0.1:3000/ *> $null
   if ($LASTEXITCODE -ne 0) {
-    Write-Warn "Frontend HTTPS check failed."
+    Write-Warn "Frontend HTTP check failed."
   }
 }
 
@@ -332,9 +345,10 @@ Ensure-Docker
 Wait-Docker
 Prepare-Project
 Prepare-Env
+Ensure-TraefikNetwork
 Deploy-Stack
 Check-Health
 
 Write-Step "PantryPulse deploy finished."
-Write-Host "Frontend: https://localhost:3443"
-Write-Host "API:      https://localhost:3443/api"
+Write-Host "Frontend: http://localhost:3000"
+Write-Host "API:      http://localhost:3000/api"

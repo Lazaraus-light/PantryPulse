@@ -16,7 +16,7 @@ The manifest does not build images. Build and push the backend/frontend images f
 
 ## Env And Deploy Helper
 
-Use [scripts/create-env-and-k3s.sh](../../scripts/create-env-and-k3s.sh) when the backend and frontend images are already available to the cluster. The helper creates or updates `.env.k3s`, generates missing production secrets, keeps invite-only registration defaults, renders this manifest with the configured host/images/TLS secret, applies it with `kubectl`, waits for rollout, and lists the resulting resources.
+Use [scripts/create-env-and-k3s.sh](../../scripts/create-env-and-k3s.sh) when the backend and frontend images are already available to the cluster. The helper creates or updates `.env.k3s`, generates missing production secrets, keeps invite-only registration defaults, renders this manifest with the configured host/images/Traefik cert resolver, applies it with `kubectl`, waits for rollout, and lists the resulting resources.
 
 Registry image example:
 
@@ -45,8 +45,8 @@ Before applying the manifest, edit [pantrypulse.yaml](pantrypulse.yaml):
 - Replace `ghcr.io/your-org/pantrypulse-backend:latest`.
 - Replace `ghcr.io/your-org/pantrypulse-frontend:latest`.
 - Replace every value in `pantrypulse-secrets`.
-- Replace `pantrypulse.example.com` in `NGINX_SERVER_NAME`, `Ingress.spec.tls.hosts`, and `Ingress.spec.rules.host`.
-- Replace `pantrypulse-tls` if your TLS secret has a different name.
+- Replace `pantrypulse.example.com` in `NGINX_SERVER_NAME` and `Ingress.spec.rules.host`.
+- Replace `letsencrypt` if your Traefik cert resolver has a different name.
 - Increase the PostgreSQL PVC size if `10Gi` is too small.
 
 Generate strong secrets:
@@ -86,20 +86,19 @@ Use `pantrypulse-backend:beta` and `pantrypulse-frontend:beta` as the image valu
 
 ## TLS
 
-k3s usually ships with Traefik. The manifest expects TLS to terminate at Traefik and forwards plain HTTP to the frontend service.
+k3s usually ships with Traefik. The manifest expects TLS to terminate at Traefik, route `/api` to the backend service, and route the remaining host traffic to the frontend service.
 
-Create a TLS secret manually:
+The default ingress annotations use the `websecure` entrypoint and the Traefik cert resolver named `letsencrypt`:
 
-```sh
-kubectl create namespace pantrypulse
-kubectl -n pantrypulse create secret tls pantrypulse-tls \
-  --cert=/path/to/fullchain.pem \
-  --key=/path/to/privkey.pem
+```yaml
+traefik.ingress.kubernetes.io/router.entrypoints: websecure
+traefik.ingress.kubernetes.io/router.tls: "true"
+traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
 ```
 
-If you use cert-manager, add your issuer annotation to the `Ingress` and keep `spec.tls.secretName: pantrypulse-tls`.
+Change the cert resolver in the manifest or pass `--traefik-certresolver NAME` to the helper if your Traefik instance uses a different resolver.
 
-The manifest mounts a k3s-specific nginx template into the frontend container so the frontend serves HTTP behind Traefik. This avoids an ingress redirect loop with the Docker Compose HTTPS template.
+The manifest mounts an nginx template into the frontend container so the frontend serves HTTP behind Traefik and still supports local frontend port-forward testing.
 
 ## Deploy
 
