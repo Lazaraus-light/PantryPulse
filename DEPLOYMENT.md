@@ -130,35 +130,52 @@ Open the local app at `http://localhost:3000`. Public access should be through T
 
 ## GitHub Repository Secrets
 
-For `github.com/lazaraus-light/PantryPulse`, use the GitHub Actions secrets page:
+The public mirror at `github.com/lazaraus-light/PantryPulse` can deploy without a local `.env` file in the repository checkout. GitHub Actions reads repository secrets, writes a runtime env file on the target host outside the repo, pulls the public GitHub mirror, and runs the deployment there.
+
+Secrets page:
 
 ```text
 https://github.com/lazaraus-light/PantryPulse/settings/secrets/actions
 ```
 
-Runtime secrets that should match the production `.env` values:
+Required GitHub Actions secrets:
 
+- `DEPLOY_HOST`: production host or IP reachable over SSH.
+- `DEPLOY_USER`: SSH user on the production host.
+- `DEPLOY_SSH_KEY`: private SSH key authorized for `DEPLOY_USER`.
 - `POSTGRES_PASSWORD`
 - `JWT_SECRET`
 - `DATA_ENCRYPTION_KEY`
 - `ALTCHA_HMAC_SECRET`
 - `ALTCHA_HMAC_KEY_SECRET`
 
-Generate an ignored production env file and validate without printing secrets:
+Optional GitHub Actions secrets:
 
-```sh
-scripts/create-env-and-compose.sh \
-  --env-file .env.production \
-  --host pantrypulse.gramzon.no \
-  --env-only
+- `DEPLOY_PORT`: SSH port. Defaults to `22`.
+- `DEPLOY_PATH`: target base directory. Defaults to `/opt/pantrypulse`.
+- `THEMEALDB_API_KEY`
+- `AI_PROVIDER_ENDPOINT`
 
-scripts/sync-github-secrets.sh \
-  --repo lazaraus-light/PantryPulse \
-  --env-file .env.production \
-  --dry-run
+Optional GitHub Actions repository variables can be set at `https://github.com/lazaraus-light/PantryPulse/settings/variables/actions`:
+
+- `TRAEFIK_HOST`: defaults to `pantrypulse.gramzon.no`.
+- `TRAEFIK_CERTRESOLVER`: defaults to `letsencrypt`.
+- `POSTGRES_DB`: defaults to `pantrypulse`.
+- `POSTGRES_USER`: defaults to `pantrypulse`.
+- `ALLOW_PUBLIC_REGISTRATION`: defaults to `false`.
+- `REGISTRATION_MODE`: defaults to `first_user_then_invite`.
+- `CORS_ALLOWED_ORIGINS`: defaults to empty.
+
+The Compose workflow lives at [.github/workflows/deploy-compose.yml](.github/workflows/deploy-compose.yml). It runs on pushes to `main` in the GitHub mirror and can also be started manually from GitHub Actions. On the server it uses:
+
+```text
+/opt/pantrypulse/source    # public GitHub mirror checkout
+/opt/pantrypulse/runtime   # generated env files, outside the repo
 ```
 
-Then set the repository secrets with GitHub CLI:
+The k3s workflow lives at [.github/workflows/deploy-k3s.yml](.github/workflows/deploy-k3s.yml) and is manual-only. It builds backend/frontend images on the target host, imports them into k3s, then applies the rendered manifest. The deploy user must be able to run Docker and `k3s ctr`/`k3s kubectl`, or have passwordless `sudo` for those k3s commands.
+
+To set secrets from a local env file as a one-time migration, authenticate GitHub CLI and run:
 
 ```sh
 gh auth login -h github.com
@@ -168,7 +185,7 @@ scripts/sync-github-secrets.sh \
   --env-file .env.production
 ```
 
-This helper only sets runtime application secrets. If you later add a GitHub Actions SSH deploy workflow, add deployment secrets such as `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, and `DEPLOY_PATH` separately.
+If you do not want any local env file, add the required secrets manually on the GitHub secrets page instead.
 
 View logs:
 

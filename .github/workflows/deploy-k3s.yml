@@ -1,0 +1,134 @@
+name: Deploy k3s
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: pantrypulse-k3s-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy k3s To Production
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      PUBLIC_REPO_URL: https://github.com/lazaraus-light/PantryPulse.git
+      DEPLOY_BRANCH: ${{ github.ref_name }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/opt/pantrypulse' }}
+      IMAGE_TAG: github-${{ github.sha }}
+      TRAEFIK_HOST: ${{ vars.TRAEFIK_HOST || 'pantrypulse.gramzon.no' }}
+
+    steps:
+      - name: Checkout deploy scripts
+        uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        shell: bash
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          ALTCHA_HMAC_SECRET: ${{ secrets.ALTCHA_HMAC_SECRET }}
+          ALTCHA_HMAC_KEY_SECRET: ${{ secrets.ALTCHA_HMAC_KEY_SECRET }}
+        run: |
+          set -Eeuo pipefail
+          missing=()
+          for name in \
+            DEPLOY_HOST \
+            DEPLOY_USER \
+            DEPLOY_SSH_KEY \
+            POSTGRES_PASSWORD \
+            JWT_SECRET \
+            DATA_ENCRYPTION_KEY \
+            ALTCHA_HMAC_SECRET \
+            ALTCHA_HMAC_KEY_SECRET
+          do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name")
+            fi
+          done
+
+          if [[ "${#missing[@]}" -gt 0 ]]; then
+            printf '::error::Missing required GitHub secrets: %s\n' "${missing[*]}"
+            exit 1
+          fi
+
+      - name: Write runtime env from GitHub secrets
+        shell: bash
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          ALTCHA_HMAC_SECRET: ${{ secrets.ALTCHA_HMAC_SECRET }}
+          ALTCHA_HMAC_KEY_SECRET: ${{ secrets.ALTCHA_HMAC_KEY_SECRET }}
+          THEMEALDB_API_KEY: ${{ secrets.THEMEALDB_API_KEY }}
+          AI_PROVIDER_ENDPOINT: ${{ secrets.AI_PROVIDER_ENDPOINT }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB || 'pantrypulse' }}
+          POSTGRES_USER: ${{ vars.POSTGRES_USER || 'pantrypulse' }}
+          TRAEFIK_HOST: ${{ vars.TRAEFIK_HOST || 'pantrypulse.gramzon.no' }}
+          NGINX_SERVER_NAME: ${{ vars.TRAEFIK_HOST || 'pantrypulse.gramzon.no' }}
+          TRAEFIK_CERTRESOLVER: ${{ vars.TRAEFIK_CERTRESOLVER || 'letsencrypt' }}
+          CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
+          ALLOW_PUBLIC_REGISTRATION: ${{ vars.ALLOW_PUBLIC_REGISTRATION || 'false' }}
+          REGISTRATION_MODE: ${{ vars.REGISTRATION_MODE || 'first_user_then_invite' }}
+          FEDERATION_ENABLED: ${{ vars.FEDERATION_ENABLED || 'false' }}
+          OCR_ENABLED: ${{ vars.OCR_ENABLED || 'true' }}
+          AI_ASSIST_ENABLED: ${{ vars.AI_ASSIST_ENABLED || 'false' }}
+          RECIPE_PROVIDERS_ENABLED: ${{ vars.RECIPE_PROVIDERS_ENABLED || 'true' }}
+          AI_PROVIDER_MODE: ${{ vars.AI_PROVIDER_MODE || 'disabled' }}
+        run: |
+          set -Eeuo pipefail
+          scripts/write-runtime-env.sh --output "$RUNNER_TEMP/pantrypulse.k3s.env"
+          base64 -w0 "$RUNNER_TEMP/pantrypulse.k3s.env" > "$RUNNER_TEMP/pantrypulse.k3s.env.b64"
+
+      - name: Configure SSH
+        shell: bash
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -Eeuo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/pantrypulse_deploy_key"
+          chmod 600 "$HOME/.ssh/pantrypulse_deploy_key"
+          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> "$HOME/.ssh/known_hosts"
+
+      - name: Upload runtime env to target host
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          runtime_dir="${DEPLOY_PATH%/}/runtime"
+          runtime_file="${runtime_dir}/pantrypulse.k3s.env"
+          runtime_dir_q="$(printf '%q' "$runtime_dir")"
+          runtime_file_q="$(printf '%q' "$runtime_file")"
+
+          ssh \
+            -i "$HOME/.ssh/pantrypulse_deploy_key" \
+            -p "$DEPLOY_PORT" \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "set -Eeuo pipefail; install -d -m 700 $runtime_dir_q; base64 -d > $runtime_file_q; chmod 600 $runtime_file_q" \
+            < "$RUNNER_TEMP/pantrypulse.k3s.env.b64"
+
+      - name: Deploy from public GitHub mirror
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          remote_env="$(
+            printf 'PANTRYPULSE_DEPLOY_PATH=%q PANTRYPULSE_REPO_URL=%q PANTRYPULSE_BRANCH=%q PANTRYPULSE_HOST_NAME=%q PANTRYPULSE_IMAGE_TAG=%q' \
+              "$DEPLOY_PATH" \
+              "$PUBLIC_REPO_URL" \
+              "$DEPLOY_BRANCH" \
+              "${TRAEFIK_HOST:-pantrypulse.gramzon.no}" \
+              "$IMAGE_TAG"
+          )"
+
+          ssh \
+            -i "$HOME/.ssh/pantrypulse_deploy_key" \
+            -p "$DEPLOY_PORT" \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "$remote_env bash -s" \
+            < scripts/remote-deploy-k3s.sh
