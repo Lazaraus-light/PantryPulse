@@ -153,6 +153,7 @@ Optional GitHub Actions secrets:
 
 - `DEPLOY_PORT`: SSH port. Defaults to `22`.
 - `DEPLOY_PATH`: target base directory. Defaults to `/opt/pantrypulse`.
+- `DEPLOY_KNOWN_HOSTS`: pinned SSH known_hosts entry for the production host. If unset, the workflow falls back to `ssh-keyscan`.
 - `THEMEALDB_API_KEY`
 - `AI_PROVIDER_ENDPOINT`
 

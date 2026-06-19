@@ -11,9 +11,11 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ar
 - JWTs are signed with `JWT_SECRET`, include a per-token `jti`, default to a 24-hour lifetime, and can be revoked through `POST /api/auth/logout`.
 - Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
 - Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe calls, health sample uploads, health provider sync, and account export/import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, barcode values, or provider request values.
-- CORS uses an explicit `CORS_ALLOWED_ORIGINS` allow-list; production deployments can leave it empty when browsers use the same-origin nginx `/api` proxy.
+- CORS uses an explicit `CORS_ALLOWED_ORIGINS` allow-list; production deployments can leave it empty when browsers use same-origin Traefik routing.
 - The backend applies a global request body limit with `MAX_REQUEST_BODY_BYTES`, defaulting to 5 MiB.
-- The frontend nginx config sends a Content Security Policy and serves `/.well-known/security.txt`.
+- Public TLS is expected to terminate at Traefik. The Docker Compose labels route `https://$TRAEFIK_HOST/api` directly to the backend service and all other host traffic to the frontend service. The k3s ingress follows the same path split.
+- The frontend nginx container serves HTTP behind Traefik, sends a Content Security Policy, serves `/.well-known/security.txt`, and keeps a local `/api` fallback proxy for `http://localhost:3000` testing.
+- GitHub Actions deployments read runtime secrets from GitHub repository secrets, write generated env files outside the checked-out repository on the target host, and run deployment from the public GitHub mirror checkout.
 - The first active user becomes admin.
 - Later registrations are member accounts and require an invitation code by default.
 - Invitation codes are stored as HMAC blind indexes; invitation email/note metadata is encrypted.
@@ -27,11 +29,13 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ar
 - Replace the default `JWT_SECRET`.
 - Replace and securely back up `DATA_ENCRYPTION_KEY`.
 - Replace default database credentials.
-- Use TLS in production.
-- Replace the frontend container's local self-signed fallback certificate with a real certificate before exposing it publicly.
+- Use TLS in production through Traefik, with a trusted certificate resolver or certificate source.
+- Keep Traefik as the only public HTTP(S) entrypoint. Do not publish backend port `8080` or PostgreSQL port `5432` on the public host.
 - Restrict database access to trusted services.
-- Keep `.env` private.
-- Keep the backend service behind the frontend proxy or another trusted reverse proxy. The default Docker Compose file does not publish backend port `8080` on the host.
+- Keep `.env`, `.env.production`, generated k3s env files, SSH keys, kubeconfigs, and database backups out of Git.
+- For GitHub Actions deployment, store production runtime values only in GitHub repository secrets and let the workflow write `/opt/pantrypulse/runtime/*` on the target host. Do not commit generated runtime env files to either the private Gitea repo or the public GitHub mirror.
+- Use a least-privilege SSH deploy key for GitHub Actions. Pin the production SSH host key with `DEPLOY_KNOWN_HOSTS` when possible, and rotate the key if a runner, repository secret, or deploy account is suspected to be compromised.
+- Before mirroring to a public repository, remove proprietary SDKs, local binaries, generated archives, and any accidentally tracked secrets from the Git index. The `samsung health sdk/` path should not be public unless its license allows redistribution.
 - Set `ALTCHA_HMAC_SECRET` and `ALTCHA_HMAC_KEY_SECRET` to long random values if you want ALTCHA secret rotation independent of `JWT_SECRET`.
 - Set `CORS_ALLOWED_ORIGINS` only for trusted browser origins that need direct cross-origin API access.
 - Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, `EXTERNAL_RECIPE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SAMPLE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`, `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
