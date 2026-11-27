@@ -24,7 +24,7 @@ pub fn router() -> Router<AppState> {
         .route("/settings", get(get_settings).patch(patch_settings))
         .route("/provider-status", get(provider_status))
         .route("/users", get(list_users))
-        .route("/users/:user_id/temporary-password", post(generate_user_temporary_password))
+        .route("/users/{user_id}/temporary-password", post(generate_user_temporary_password))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -298,9 +298,12 @@ pub async fn provider_status(
         if provider.id == "garmin" {
             notes.push("Garmin OAuth/token storage is not implemented yet.".to_string());
         }
+        if provider.id == "health_connect" {
+            notes.push("Synced by the PantryPulse Android app (mobile/android).".to_string());
+        }
         if provider.id == "samsung_health" {
             notes.push(
-                "Android bridge app is available under mobile/android-samsung-health-bridge."
+                "Developer-only samsung flavor of the Android app (mobile/android); released builds use Health Connect."
                     .to_string(),
             );
         }
@@ -405,6 +408,7 @@ pub async fn generate_user_temporary_password(
             must_change_password = true,
             temporary_password_used_at = NULL,
             password_changed_at = NULL,
+            sessions_valid_after = now(),
             updated_at = now()
         WHERE id = $2
           AND is_active = true

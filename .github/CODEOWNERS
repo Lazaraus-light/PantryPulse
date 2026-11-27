@@ -1,0 +1,3 @@
+# Request a review from the maintainer on every pull request.
+# Paths listed later take precedence; add more owners here as the project grows.
+* @Lazaraus-light

@@ -84,18 +84,22 @@ async fn cleanup_expired_rate_limits(state: &AppState) -> Result<(), AppError> {
     Ok(())
 }
 
+/// The client address to rate-limit by, as reported by the reverse proxy in
+/// front of the backend (the bundled nginx, or Traefik in public deployments).
+///
+/// Clients can send their own `X-Forwarded-For`; proxies append the real peer
+/// address to the end of it. So only `X-Real-IP` (which both proxies overwrite)
+/// or the *last* `X-Forwarded-For` entry can be trusted, never the first.
+/// The backend must not be reachable without one of these proxies.
 pub fn client_rate_limit_identifier(headers: &HeaderMap) -> String {
-    first_header_value(headers, "x-forwarded-for")
-        .and_then(|value| value.split(',').next().map(normalize_rate_limit_identifier))
-        .or_else(|| {
-            first_header_value(headers, "x-real-ip")
-                .map(|value| normalize_rate_limit_identifier(&value))
-        })
-        .or_else(|| {
-            first_header_value(headers, "forwarded")
-                .map(|value| normalize_rate_limit_identifier(&value))
-        })
+    first_header_value(headers, "x-real-ip")
+        .map(|value| normalize_rate_limit_identifier(&value))
         .filter(|value| !value.is_empty())
+        .or_else(|| {
+            first_header_value(headers, "x-forwarded-for")
+                .and_then(|value| value.rsplit(',').next().map(normalize_rate_limit_identifier))
+                .filter(|value| !value.is_empty())
+        })
         .unwrap_or_else(|| "unknown".to_string())
 }
 
@@ -115,4 +119,33 @@ fn normalize_rate_limit_identifier(value: &str) -> String {
         .filter(|character| character.is_ascii_alphanumeric() || ".:-_=[]".contains(*character))
         .take(128)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, HeaderValue};
+
+    use super::client_rate_limit_identifier;
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.append(*name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn spoofed_forwarded_for_entries_are_ignored() {
+        // Client sent "203.0.113.9"; the proxy appended the real peer.
+        let spoofed = headers(&[("x-forwarded-for", "203.0.113.9, 198.51.100.7")]);
+        assert_eq!(client_rate_limit_identifier(&spoofed), "198.51.100.7");
+    }
+
+    #[test]
+    fn proxy_set_real_ip_wins() {
+        let both = headers(&[("x-real-ip", "198.51.100.7"), ("x-forwarded-for", "203.0.113.9, 198.51.100.7")]);
+        assert_eq!(client_rate_limit_identifier(&both), "198.51.100.7");
+        assert_eq!(client_rate_limit_identifier(&HeaderMap::new()), "unknown");
+    }
 }

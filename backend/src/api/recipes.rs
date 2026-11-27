@@ -4,7 +4,6 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
-use reqwest::header::USER_AGENT;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use utoipa::{IntoParams, ToSchema};
@@ -39,20 +38,20 @@ pub fn router() -> Router<AppState> {
         .route("/external/providers", get(list_external_recipe_providers))
         .route("/external/search", get(search_external_recipes))
         .route(
-            "/external/:provider/:external_id",
+            "/external/{provider}/{external_id}",
             get(get_external_recipe),
         )
         .route(
-            "/external/:provider/:external_id/import",
+            "/external/{provider}/{external_id}/import",
             post(import_external_recipe),
         )
         .route(
-            "/:recipe_id",
+            "/{recipe_id}",
             get(get_recipe).patch(update_recipe).delete(delete_recipe),
         )
-        .route("/:recipe_id/log", post(log_recipe_meal))
+        .route("/{recipe_id}/log", post(log_recipe_meal))
         .route(
-            "/:recipe_id/add-missing-to-shopping-list",
+            "/{recipe_id}/add-missing-to-shopping-list",
             post(add_missing_ingredients_to_shopping_list),
         )
 }
@@ -1201,10 +1200,10 @@ async fn themealdb_get(
         configured_api_key.as_str()
     };
     let url = format!("https://www.themealdb.com/api/json/v1/{api_key}/{endpoint}");
-    reqwest::Client::new()
+    state
+        .http
         .get(url)
         .query(params)
-        .header(USER_AGENT, "PantryPulse/0.1 self-hosted recipe import")
         .send()
         .await
         .map_err(external_provider_error)?

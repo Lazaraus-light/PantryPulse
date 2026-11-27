@@ -6,6 +6,7 @@ mod crypto;
 mod database;
 mod error;
 mod health;
+mod health_consent;
 mod ocr;
 mod rate_limit;
 mod state;
@@ -49,8 +50,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr: SocketAddr = format!("{}:{}", config.backend_host, config.backend_port).parse()?;
     let state = AppState::new(config, pool)?;
+
+    // `pantrypulse-backend purge-health-data` removes health data whose 48-hour
+    // grace period after consent withdrawal has ended, then exits. The server
+    // also does this every 15 minutes on its own.
+    if std::env::args().nth(1).as_deref() == Some("purge-health-data") {
+        let purged = health_consent::purge_due(&state).await.map_err(|error| error.message)?;
+        println!("Removed health data for {purged} user(s) whose grace period had ended.");
+        return Ok(());
+    }
+
     let cors = cors_layer(&state.config)?;
     rate_limit::spawn_rate_limit_cleanup(state.clone());
+    health_consent::spawn_health_data_purge(state.clone());
     auth::spawn_revoked_token_cleanup(state.clone());
 
     let app = api::router()

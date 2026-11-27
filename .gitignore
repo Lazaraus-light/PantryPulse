@@ -56,6 +56,7 @@ pantrypulse*.sql
 
 # Proprietary or large vendor SDK binaries
 /samsung health sdk/
+mobile/android/libs/
 *.apk
 *.aar
 *.tar

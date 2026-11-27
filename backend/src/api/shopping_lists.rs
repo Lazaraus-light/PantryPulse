@@ -22,18 +22,18 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_shopping_lists).post(create_shopping_list))
         .route(
-            "/:list_id",
+            "/{list_id}",
             get(get_shopping_list)
                 .patch(update_shopping_list)
                 .delete(delete_shopping_list),
         )
-        .route("/:list_id/items", post(create_shopping_list_item))
+        .route("/{list_id}/items", post(create_shopping_list_item))
         .route(
-            "/:list_id/items/:item_id/move-to-pantry",
+            "/{list_id}/items/{item_id}/move-to-pantry",
             post(move_shopping_list_item_to_pantry),
         )
         .route(
-            "/:list_id/items/:item_id",
+            "/{list_id}/items/{item_id}",
             patch(update_shopping_list_item).delete(delete_shopping_list_item),
         )
 }

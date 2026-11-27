@@ -4,7 +4,6 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Utc};
-use reqwest::header::USER_AGENT;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -19,10 +18,10 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_foods).post(create_food))
-        .route("/barcode/:barcode/lookup", get(lookup_barcode))
-        .route("/barcode/:barcode", get(find_by_barcode))
-        .route("/:food_id/favorite", patch(set_favorite))
-        .route("/:food_id/share", patch(share_food))
+        .route("/barcode/{barcode}/lookup", get(lookup_barcode))
+        .route("/barcode/{barcode}", get(find_by_barcode))
+        .route("/{food_id}/favorite", patch(set_favorite))
+        .route("/{food_id}/share", patch(share_food))
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -346,10 +345,7 @@ pub async fn lookup_barcode(
     )
     .await?;
 
-    let barcode = barcode.trim().to_string();
-    if barcode.is_empty() {
-        return Err(AppError::bad_request("barcode is required"));
-    }
+    let barcode = normalize_lookup_barcode(&barcode)?;
 
     if let Some(food) = find_accessible_food_by_barcode(&state, auth.user.id, &barcode).await? {
         return Ok(Json(BarcodeLookupResponse {
@@ -361,7 +357,7 @@ pub async fn lookup_barcode(
         }));
     }
 
-    match lookup_open_food_facts(&barcode).await {
+    match lookup_open_food_facts(&state.http, &barcode).await {
         Ok(Some(draft)) => Ok(Json(BarcodeLookupResponse {
             barcode,
             source: "open_food_facts".to_string(),
@@ -433,7 +429,21 @@ async fn find_accessible_food_by_barcode(
     food.map(|row| row.decrypt(state)).transpose()
 }
 
+/// EAN/UPC/GTIN barcodes are 6 to 20 digits. Anything else is rejected before
+/// it is placed in the Open Food Facts URL path.
+fn normalize_lookup_barcode(raw: &str) -> Result<String, AppError> {
+    let barcode: String = raw.chars().filter(|character| !character.is_whitespace()).collect();
+    if barcode.is_empty() {
+        return Err(AppError::bad_request("barcode is required"));
+    }
+    if !(6..=20).contains(&barcode.len()) || !barcode.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(AppError::bad_request("barcode must be 6 to 20 digits"));
+    }
+    Ok(barcode)
+}
+
 async fn lookup_open_food_facts(
+    http: &reqwest::Client,
     barcode: &str,
 ) -> Result<Option<CreateFoodRequest>, reqwest::Error> {
     let fields = [
@@ -448,9 +458,8 @@ async fn lookup_open_food_facts(
         "https://world.openfoodfacts.org/api/v2/product/{barcode}.json?fields={fields}"
     );
 
-    let response = reqwest::Client::new()
+    let response = http
         .get(url)
-        .header(USER_AGENT, "PantryPulse/0.1 self-hosted barcode lookup")
         .send()
         .await?
         .error_for_status()?
@@ -922,6 +931,14 @@ async fn ensure_household_member(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lookup_barcodes_must_be_digits() {
+        assert_eq!(super::normalize_lookup_barcode(" 7038010 069307 ").unwrap(), "7038010069307");
+        for bad in ["", "12345", "../../api?x=1", "7038010069307.json", "1".repeat(21).as_str()] {
+            assert!(super::normalize_lookup_barcode(bad).is_err(), "{bad:?}");
+        }
+    }
+
     use super::*;
 
     #[test]

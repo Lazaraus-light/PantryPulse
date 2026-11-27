@@ -15,6 +15,7 @@ use crate::{
     audit::write_audit_log,
     auth::{find_user_by_id, verify_password, AuthenticatedUser},
     error::{AppError, ErrorResponse},
+    health_consent::{self, HealthConsentStatus, UpdateHealthConsentRequest},
     rate_limit::enforce_rate_limit,
     state::AppState,
 };
@@ -26,7 +27,42 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/export", get(export_account))
         .route("/import", post(import_account))
+        .route("/health-consent", get(get_health_consent).put(update_health_consent))
         .route("/", delete(delete_account))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/account/health-consent",
+    tag = "account",
+    responses((status = 200, body = HealthConsentStatus), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn get_health_consent(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+) -> Result<Json<HealthConsentStatus>, AppError> {
+    Ok(Json(health_consent::consent_status(&state, auth.user.id).await?))
+}
+
+/// Give (`consent: true`) or withdraw (`consent: false`) consent to health data
+/// processing. Withdrawing revokes phone-sync tokens and schedules removal of
+/// all registered health data 48 hours later; consenting again before then
+/// cancels the removal.
+#[utoipa::path(
+    put,
+    path = "/api/account/health-consent",
+    tag = "account",
+    request_body = UpdateHealthConsentRequest,
+    responses((status = 200, body = HealthConsentStatus), (status = 401, body = ErrorResponse)),
+    security(("bearer_auth" = []))
+)]
+pub async fn update_health_consent(
+    State(state): State<AppState>,
+    auth: AuthenticatedUser,
+    Json(payload): Json<UpdateHealthConsentRequest>,
+) -> Result<Json<HealthConsentStatus>, AppError> {
+    Ok(Json(health_consent::set_consent(&state, auth.user.id, payload.consent).await?))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -173,8 +209,16 @@ pub async fn import_account(
     import_food_favorites(&mut tx, user_id, data, &maps, &mut report).await?;
     import_goals(&state, &mut tx, user_id, data, &mut report).await?;
     import_meal_logs(&state, &mut tx, user_id, data, &maps, &mut report).await?;
-    import_health_connections(&state, &mut tx, user_id, data, &mut report).await?;
-    import_health_samples(&state, &mut tx, user_id, data, &mut report).await?;
+    if health_consent::has_consent(&state, user_id).await? {
+        import_health_connections(&state, &mut tx, user_id, data, &mut report).await?;
+        import_health_samples(&state, &mut tx, user_id, data, &mut report).await?;
+    } else {
+        for section_name in ["health_connections", "health_samples"] {
+            if !section(data, section_name).is_empty() {
+                report.skipped(section_name, "health data consent is required to import health data");
+            }
+        }
+    }
     import_food_entry_drafts(&state, &mut tx, user_id, data, &mut report).await?;
     import_recipes(&state, &mut tx, user_id, data, &mut maps, &mut report).await?;
     import_planned_meals(&state, &mut tx, user_id, data, &maps, &mut report).await?;

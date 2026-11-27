@@ -22,7 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/score", get(pantry_score))
         .route("/expiring-soon", get(expiring_soon_pantry_items))
         .route(
-            "/:item_id",
+            "/{item_id}",
             get(get_pantry_item)
                 .patch(update_pantry_item)
                 .delete(delete_pantry_item),

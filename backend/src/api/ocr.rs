@@ -19,7 +19,7 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/drafts", get(list_drafts).post(create_draft))
-        .route("/drafts/:draft_id/confirm", post(confirm_draft))
+        .route("/drafts/{draft_id}/confirm", post(confirm_draft))
 }
 
 #[derive(Deserialize, ToSchema)]

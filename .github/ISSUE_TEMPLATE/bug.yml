@@ -1,0 +1,69 @@
+name: Bug
+description: Something PantryPulse does wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste passwords, tokens, invitation codes, `.env` contents, or your own food or health data here.**
+        Security problems: report them privately instead (see "Security problem" when opening an issue).
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - pantrypulse.gramzon.no (public beta)
+        - My own self-hosted server
+        - Android app
+        - iOS Apple Health bridge
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Food logging and diary
+        - Health data and phone sync
+        - Recipes, meal plans, pantry and shopping
+        - Households
+        - Account, sign-in and settings
+        - Admin
+        - Installation, Docker and updates
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release version or commit. The Android app shows its version under Settings › Devices › This phone.
+  - type: input
+    id: environment
+    attributes:
+      label: Device and browser
+      placeholder: "e.g. Pixel 8, Android 16, PantryPulse app 0.2.0 / Firefox 145 on Windows"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Tap …
+        3. See …
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: For self-hosted servers, `docker compose logs backend`. Remove email addresses, IP addresses and tokens first.
+      render: text

@@ -1,11 +1,12 @@
 import { Camera, Edit3, Keyboard, ScanBarcode, Search } from "lucide-react";
+import type { ReactElement } from "react";
 
 export type AddMode = "food" | "barcode" | "nutrition" | "quick" | "manual";
 
 export const addModes: Array<{
   id: AddMode;
   label: string;
-  icon: JSX.Element;
+  icon: ReactElement;
 }> = [
   { id: "food", label: "Food", icon: <Search size={18} /> },
   { id: "barcode", label: "Barcode", icon: <ScanBarcode size={18} /> },

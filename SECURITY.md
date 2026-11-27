@@ -2,6 +2,10 @@
 
 Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Architecture](ARCHITECTURE.md), [API](API.md), [Docker](DOCKER.md), [Deployment](DEPLOYMENT.md), [Progress](PROGRESS.md).
 
+## Reporting A Vulnerability
+
+Report security problems privately through [GitHub's private vulnerability reporting](https://github.com/lazaraus-light/PantryPulse/security/advisories/new), not as a public issue. Include the affected version or commit, whether it concerns `pantrypulse.gramzon.no` or a self-hosted server, and steps to reproduce. Don't include real user or health data.
+
 ## Current Security Model
 
 - User-owned records are encrypted in application code before being written to PostgreSQL.
@@ -31,11 +35,12 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ar
 - Replace default database credentials.
 - Use TLS in production through Traefik, with a trusted certificate resolver or certificate source.
 - Keep Traefik as the only public HTTP(S) entrypoint. Do not publish backend port `8080` or PostgreSQL port `5432` on the public host.
+- Rate limits identify clients by the `X-Real-IP` header, or the last `X-Forwarded-For` entry, set by the reverse proxy in front of the backend (the bundled nginx or Traefik). The backend must only be reachable through such a proxy, or clients could pick their own rate-limit identity.
 - Restrict database access to trusted services.
 - Keep `.env`, `.env.production`, generated k3s env files, SSH keys, kubeconfigs, and database backups out of Git.
 - For GitHub Actions deployment, store production runtime values only in GitHub repository secrets and let the workflow write `/opt/pantrypulse/runtime/*` on the target host. Do not commit generated runtime env files to either the private Gitea repo or the public GitHub mirror.
 - Use a least-privilege SSH deploy key for GitHub Actions. Pin the production SSH host key with `DEPLOY_KNOWN_HOSTS` when possible, and rotate the key if a runner, repository secret, or deploy account is suspected to be compromised.
-- Before mirroring to a public repository, remove proprietary SDKs, local binaries, generated archives, and any accidentally tracked secrets from the Git index. The `samsung health sdk/` path should not be public unless its license allows redistribution.
+- Before mirroring to a public repository, remove proprietary SDKs, local binaries, generated archives, and any accidentally tracked secrets from the Git index. The Samsung Health Data SDK in `mobile/android/libs/` is gitignored and should not be public unless its license allows redistribution.
 - Set `ALTCHA_HMAC_SECRET` and `ALTCHA_HMAC_KEY_SECRET` to long random values if you want ALTCHA secret rotation independent of `JWT_SECRET`.
 - Set `CORS_ALLOWED_ORIGINS` only for trusted browser origins that need direct cross-origin API access.
 - Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, `EXTERNAL_RECIPE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SAMPLE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`, `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
@@ -100,4 +105,24 @@ Health trend responses are scoped to the authenticated user. The backend uses pl
 ## Known Gaps
 
 - Passkeys/WebAuthn are not implemented yet.
-- Persistent session/device management is not implemented yet.
+- Persistent session/device management is not implemented yet. Changing or resetting a password ends all sessions, but there is no per-device sign-out list.
+- The backend image is based on `debian:trixie-slim`. Base packages with unpatched upstream CVEs (util-linux, systemd libraries, sqlite, perl) are present but not used by the server, which runs without root, capabilities or a writable filesystem. A distroless runtime image would remove them.
+- Audit log retention and erasure on account deletion are not implemented yet; see [PRIVACY_TERMS_PLAN.md](PRIVACY_TERMS_PLAN.md).
+
+## Security Review 2026-11-27
+
+Static review of the backend, frontend, Android app and deployment files, followed by live testing of a deployed self-hosted stack (scripted account, session, authorization and rate-limit tests, `testssl.sh`, Trivy image scans, container inspection).
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| High | Per-IP rate limits used the first `X-Forwarded-For` entry, which the client controls. Rotating it bypassed the login, registration and ALTCHA limits (confirmed live: 14 attempts, no limit). | Use the proxy-set `X-Real-IP`, else the last `X-Forwarded-For` entry. Live: limited from attempt 2 after earlier attempts. |
+| Medium | Changing or resetting a password, or an admin temporary password, did not end existing sessions; a stolen token stayed valid for up to 24 hours. | New `users.sessions_valid_after`, set on every password change; tokens carry `iat_ms` and older ones are rejected. Password change returns a fresh token. |
+| Medium | Registration revealed whether an email had an account ("email is already registered") before checking the invitation on invite-only instances. | Invitation checked first. |
+| Medium | axum 0.8 upgrade: multi-line `/:param` routes would have panicked at startup. | Converted; a router-construction test now catches this. |
+| Low | Login answered faster for unknown emails. | Dummy Argon2 verification for unknown or inactive accounts. |
+| Low | Barcode lookup put unvalidated input into the Open Food Facts URL path; outbound HTTP had no timeouts. | Digits-only barcodes (6-20); shared HTTP client with 5 s connect and 15 s total timeouts. |
+| Low | Containers ran as root with default capabilities and unbounded logs. | Backend runs as UID 10001 with no capabilities and a read-only filesystem; nginx keeps four capabilities; `no-new-privileges` everywhere; log rotation. |
+| Low | nginx version banner, weak `Referrer-Policy`, no `Permissions-Policy`, TLS 1.2 CBC suites. | `server_tokens off`, `no-referrer`, camera-only `Permissions-Policy`, AEAD-only TLS 1.2 suites. |
+| Info | Invitation, reset and temporary-password tokens were built from UUIDv4 bytes. | Generated directly from the OS RNG. |
+
+Verified as sound: JWT validation (rejects `alg: none` and altered claims), per-user authorization on every ID-addressed endpoint (no cross-user access to meals, pantry or admin APIs), generic error responses, encrypted-at-rest formats (ciphertext, blind indexes and password hashes written before the dependency upgrade still decrypt and verify), no dynamic SQL (sqlx 0.9 now enforces this at compile time), TLS 1.2/1.3 only with forward secrecy, and no tracked secrets.

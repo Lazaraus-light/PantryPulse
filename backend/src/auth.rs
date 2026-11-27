@@ -1,8 +1,4 @@
-use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-    Argon2,
-};
-use async_trait::async_trait;
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     extract::FromRequestParts,
     http::{header::AUTHORIZATION, request::Parts, HeaderMap},
@@ -22,6 +18,13 @@ pub struct Claims {
     pub role: String,
     pub exp: usize,
     pub jti: String,
+    /// Issued-at (seconds), the standard JWT claim.
+    #[serde(default)]
+    pub iat: i64,
+    /// Issued-at in milliseconds, compared with `users.sessions_valid_after`.
+    /// Tokens created before this field existed decode as 0.
+    #[serde(default)]
+    pub iat_ms: i64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -155,7 +158,6 @@ impl AuthenticatedUser {
     }
 }
 
-#[async_trait]
 impl FromRequestParts<AppState> for AuthenticatedUser {
     type Rejection = AppError;
 
@@ -164,18 +166,54 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let token = bearer_token_from_headers(&parts.headers)?;
-        let claims = validate_token(token, state).await?;
-        let user_id = Uuid::parse_str(&claims.sub)
-            .map_err(|_| AppError::unauthorized("invalid session subject"))?;
-        let user = find_user_by_id(state, user_id).await?;
-
-        if !user.is_active {
-            return Err(AppError::unauthorized("user is not active"));
-        }
-
+        let user = authenticate_session(state, token).await?;
         Ok(Self { user: user.into() })
     }
 }
+
+/// Validates a session token and returns its active user. Rejects revoked
+/// tokens, inactive users, and tokens issued before the user's sessions were
+/// invalidated (password change, reset, or admin-issued temporary password).
+pub(crate) async fn authenticate_session(state: &AppState, token: &str) -> Result<UserRecord, AppError> {
+    let claims = validate_token(token, state).await?;
+    let user_id = Uuid::parse_str(&claims.sub)
+        .map_err(|_| AppError::unauthorized("invalid session subject"))?;
+    let session = sqlx::query_as::<_, SessionUserRecord>(
+        r#"
+        SELECT id, profile_ciphertext, password_hash, role, is_active,
+               must_change_password, temporary_password_used_at, password_changed_at,
+               sessions_valid_after
+        FROM users
+        WHERE id = $1
+        "#,
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| AppError::unauthorized("user not found"))?;
+
+    if !session_is_current(claims.iat_ms, session.sessions_valid_after) {
+        return Err(AppError::unauthorized("session ended because the password was changed"));
+    }
+    let user = session.user.decrypt(&state.crypto)?;
+    if !user.is_active {
+        return Err(AppError::unauthorized("user is not active"));
+    }
+    Ok(user)
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionUserRecord {
+    #[sqlx(flatten)]
+    user: EncryptedUserRecord,
+    sessions_valid_after: Option<DateTime<Utc>>,
+}
+
+fn session_is_current(issued_at_ms: i64, sessions_valid_after: Option<DateTime<Utc>>) -> bool {
+    sessions_valid_after.is_none_or(|cutoff| issued_at_ms >= cutoff.timestamp_millis())
+}
+
+const MAX_PASSWORD_BYTES: usize = 1024;
 
 pub fn hash_password(password: &str) -> Result<String, AppError> {
     if password.len() < 10 {
@@ -183,12 +221,26 @@ pub fn hash_password(password: &str) -> Result<String, AppError> {
             "password must be at least 10 characters long",
         ));
     }
+    if password.len() > MAX_PASSWORD_BYTES {
+        return Err(AppError::bad_request("password must be at most 1024 bytes long"));
+    }
 
-    let salt = SaltString::generate(&mut OsRng);
+    // Generates a random 16-byte salt from the OS RNG and returns a PHC string,
+    // the same format as hashes created by earlier versions.
     Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
         .map_err(|_| AppError::internal("failed to hash password"))
+}
+
+/// Spends the same Argon2 work as a real check, for login attempts with an
+/// unknown or inactive account, so response timing doesn't reveal which emails exist.
+pub fn verify_password_dummy(password: &str) {
+    static DUMMY_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let hash = DUMMY_HASH.get_or_init(|| {
+        hash_password("pantrypulse-timing-equalizer").unwrap_or_default()
+    });
+    let _ = verify_password(password, hash);
 }
 
 pub fn verify_password(password: &str, hash: &str) -> Result<bool, AppError> {
@@ -200,18 +252,21 @@ pub fn verify_password(password: &str, hash: &str) -> Result<bool, AppError> {
 }
 
 pub fn create_token(user: &UserDto, state: &AppState) -> Result<String, AppError> {
-    let expires_at = Utc::now() + Duration::seconds(state.config.jwt_expiration_seconds);
+    let issued_at = Utc::now();
+    let expires_at = issued_at + Duration::seconds(state.config.jwt_expiration_seconds);
     let claims = Claims {
         sub: user.id.to_string(),
         role: if user.is_admin { "admin" } else { "member" }.to_string(),
         exp: expires_at.timestamp() as usize,
         jti: Uuid::new_v4().to_string(),
+        iat: issued_at.timestamp(),
+        iat_ms: issued_at.timestamp_millis(),
     };
 
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(state.config.jwt_secret.as_bytes()),
+        &EncodingKey::from_secret(state.config.jwt_secret.as_bytes())?,
     )
     .map_err(AppError::from)
 }
@@ -219,7 +274,7 @@ pub fn create_token(user: &UserDto, state: &AppState) -> Result<String, AppError
 pub(crate) fn decode_token(token: &str, state: &AppState) -> Result<Claims, AppError> {
     decode::<Claims>(
         token,
-        &DecodingKey::from_secret(state.config.jwt_secret.as_bytes()),
+        &DecodingKey::from_secret(state.config.jwt_secret.as_bytes())?,
         &Validation::default(),
     )
     .map(|data| data.claims)
@@ -377,5 +432,42 @@ mod tests {
             temporary_password_used_at: None,
             password_changed_at: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod password_format_tests {
+    use super::*;
+
+    // Created by argon2 0.5 before the dependency upgrade.
+    const LEGACY_HASH: &str =
+        "$argon2id$v=19$m=19456,t=2,p=1$2RwyxAOTLX9o2YxUuK/icg$9Q0xM3+6jdVTvQZZh/QmYOdoGptWOVHMiomkYjFYQ6Q";
+
+    #[test]
+    fn verifies_password_hashes_created_before_the_upgrade() {
+        assert!(verify_password("correct horse battery", LEGACY_HASH).unwrap());
+        assert!(!verify_password("wrong horse battery", LEGACY_HASH).unwrap());
+    }
+
+    #[test]
+    fn new_hashes_use_the_same_phc_parameters() {
+        let hash = hash_password("correct horse battery").unwrap();
+        assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{hash}");
+        assert!(verify_password("correct horse battery", &hash).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn sessions_issued_before_the_cutoff_are_rejected() {
+        let cutoff = Utc.timestamp_millis_opt(1_800_000_000_500).unwrap();
+        assert!(session_is_current(0, None));
+        assert!(!session_is_current(1_800_000_000_499, Some(cutoff)), "earlier in the same second");
+        assert!(!session_is_current(0, Some(cutoff)), "legacy tokens without iat_ms end too");
+        assert!(session_is_current(1_800_000_000_500, Some(cutoff)));
+        assert!(session_is_current(1_800_000_001_000, Some(cutoff)), "the session issued after the change");
     }
 }

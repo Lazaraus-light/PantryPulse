@@ -41,8 +41,19 @@ export type PasswordResetRequestResponse = {
   reset_token?: string | null;
 };
 
+/** Consent to processing health data. Without it, health data can't be registered or viewed. */
+export type HealthConsentStatus = {
+  consent: boolean;
+  updated_at: string | null;
+  /** Set after consent is withdrawn: when the registered health data will be deleted. */
+  purge_after: string | null;
+  purged_at: string | null;
+};
+
 export type PasswordUpdateResponse = {
   user: User;
+  /** New session after a password change; the change ends all earlier sessions. */
+  token?: string;
 };
 
 export type AdminUser = {

@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
-use async_trait::async_trait;
 use axum::{
     extract::{FromRequestParts, Path, Query, State},
     http::{header::AUTHORIZATION, request::Parts, StatusCode},
@@ -15,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::write_audit_log,
-    auth::{find_user_by_id, validate_token, AuthenticatedUser, UserDto},
+    auth::{find_user_by_id, AuthenticatedUser, UserDto},
     error::{AppError, ErrorResponse},
     health::providers::{
         provider_by_id, provider_descriptors, HealthProviderError, HealthSample,
@@ -34,7 +32,7 @@ pub fn router() -> Router<AppState> {
         .route("/trends", get(health_trends))
         .route("/samples", post(create_sample))
         .route("/bridge-tokens", get(list_bridge_tokens).post(create_bridge_token))
-        .route("/bridge-tokens/:token_id", delete(revoke_bridge_token))
+        .route("/bridge-tokens/{token_id}", delete(revoke_bridge_token))
         .route("/sync", post(sync_provider))
 }
 
@@ -139,6 +137,11 @@ pub struct CreateHealthSampleRequest {
     pub unit: String,
     pub recorded_at: Option<DateTime<Utc>>,
     pub metadata: Option<BTreeMap<String, String>>,
+    /// When true and `source_sample_id` is set, an existing sample with the same
+    /// provider and source ID is replaced instead of rejected with 409. Bridges use
+    /// this for running daily totals (for example today's steps) that grow during the day.
+    #[serde(default)]
+    pub replace_existing: Option<bool>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -271,7 +274,6 @@ pub(crate) struct HealthSampleWriter {
     bridge_provider_id: Option<String>,
 }
 
-#[async_trait]
 impl FromRequestParts<AppState> for HealthSampleWriter {
     type Rejection = AppError;
 
@@ -303,14 +305,7 @@ impl FromRequestParts<AppState> for HealthSampleWriter {
             });
         }
 
-        let claims = validate_token(&token, state).await?;
-        let user_id = Uuid::parse_str(&claims.sub)
-            .map_err(|_| AppError::unauthorized("invalid session subject"))?;
-        let user = find_user_by_id(state, user_id).await?;
-        if !user.is_active {
-            return Err(AppError::unauthorized("user is not active"));
-        }
-
+        let user = crate::auth::authenticate_session(state, &token).await?;
         Ok(Self {
             user: user.into(),
             bridge_provider_id: None,
@@ -415,6 +410,7 @@ pub async fn daily_summary(
     auth: AuthenticatedUser,
     Query(query): Query<DailyHealthQuery>,
 ) -> Result<Json<DailyHealthResponse>, AppError> {
+    crate::health_consent::require_health_consent(&state, auth.user.id).await?;
     let date = query.date.unwrap_or_else(|| Utc::now().date_naive());
     let rows = sqlx::query_as::<_, EncryptedHealthSampleRecord>(
         r#"
@@ -456,6 +452,7 @@ pub async fn health_trends(
     auth: AuthenticatedUser,
     Query(query): Query<HealthTrendsQuery>,
 ) -> Result<Json<HealthTrendsResponse>, AppError> {
+    crate::health_consent::require_health_consent(&state, auth.user.id).await?;
     let days = query.days.unwrap_or(30).clamp(7, 90);
     let end_date = Utc::now().date_naive();
     let start_date = end_date - Duration::days(days - 1);
@@ -498,6 +495,7 @@ pub async fn create_sample(
     writer: HealthSampleWriter,
     Json(payload): Json<CreateHealthSampleRequest>,
 ) -> Result<Json<HealthSampleDto>, AppError> {
+    crate::health_consent::require_health_consent(&state, writer.user.id).await?;
     let sample_scope = if writer.bridge_provider_id.is_some() {
         "health.samples.bridge.user"
     } else {
@@ -551,6 +549,7 @@ pub async fn create_sample(
         &provider_id,
         payload.source_sample_id.as_deref(),
         &private,
+        payload.replace_existing.unwrap_or(false),
     )
     .await?
     .ok_or_else(|| AppError::conflict("health sample already exists"))?;
@@ -609,6 +608,7 @@ pub async fn create_bridge_token(
     auth: AuthenticatedUser,
     Json(payload): Json<CreateHealthBridgeTokenRequest>,
 ) -> Result<Json<CreateHealthBridgeTokenResponse>, AppError> {
+    crate::health_consent::require_health_consent(&state, auth.user.id).await?;
     let provider_id = payload
         .provider_id
         .unwrap_or_else(|| "samsung_health".to_string());
@@ -739,6 +739,7 @@ pub async fn sync_provider(
     auth: AuthenticatedUser,
     Json(payload): Json<SyncHealthProviderRequest>,
 ) -> Result<Json<SyncHealthProviderResponse>, AppError> {
+    crate::health_consent::require_health_consent(&state, auth.user.id).await?;
     enforce_rate_limit(
         &state,
         "health.sync.user",
@@ -776,6 +777,7 @@ pub async fn sync_provider(
             descriptor.id,
             sample.source_sample_id.as_deref(),
             &private,
+            false,
         )
         .await?
         {
@@ -814,6 +816,7 @@ async fn insert_health_sample(
     provider_id: &str,
     source_sample_id: Option<&str>,
     private: &HealthSamplePrivateData,
+    replace_existing: bool,
 ) -> Result<Option<HealthSampleDto>, AppError> {
     let sample_ciphertext = state.crypto.encrypt_json("health.samples.v1", private)?;
     let source_sample_id_blind_index = source_sample_id
@@ -826,7 +829,20 @@ async fn insert_health_sample(
         })
         .transpose()?;
 
-    let row = sqlx::query_as::<_, EncryptedHealthSampleRecord>(
+    let query = if replace_existing && source_sample_id_blind_index.is_some() {
+        r#"
+        INSERT INTO health_samples (
+            id, user_id, provider_id, recorded_date, source_sample_id_blind_index, sample_ciphertext
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (user_id, provider_id, source_sample_id_blind_index)
+            WHERE source_sample_id_blind_index IS NOT NULL
+        DO UPDATE SET
+            recorded_date = EXCLUDED.recorded_date,
+            sample_ciphertext = EXCLUDED.sample_ciphertext
+        RETURNING id, provider_id, sample_ciphertext, created_at
+        "#
+    } else {
         r#"
         INSERT INTO health_samples (
             id, user_id, provider_id, recorded_date, source_sample_id_blind_index, sample_ciphertext
@@ -834,8 +850,10 @@ async fn insert_health_sample(
         VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT DO NOTHING
         RETURNING id, provider_id, sample_ciphertext, created_at
-        "#,
-    )
+        "#
+    };
+
+    let row = sqlx::query_as::<_, EncryptedHealthSampleRecord>(query)
     .bind(Uuid::new_v4())
     .bind(user_id)
     .bind(provider_id)
@@ -1093,7 +1111,7 @@ async fn health_bridge_token_auth_record(
 
 fn generate_bridge_token() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    getrandom::fill(&mut bytes).expect("operating system RNG is unavailable");
     format!("pp_hb_{}", hex::encode(bytes))
 }
 
@@ -1256,6 +1274,7 @@ mod tests {
                 unit: "count".to_string(),
                 recorded_at: Some(Utc::now()),
                 metadata: None,
+                replace_existing: None,
             }),
         )
         .await
@@ -1277,6 +1296,7 @@ mod tests {
                     "test".to_string(),
                     "bridge-token".to_string(),
                 )])),
+                replace_existing: None,
             }),
         )
         .await
@@ -1284,6 +1304,220 @@ mod tests {
         .0;
         assert_eq!(sample.provider_id, "samsung_health");
         assert_eq!(sample.kind, "steps");
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
+    async fn replace_existing_updates_running_daily_total() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let auth = AuthenticatedUser {
+            user: user.clone().into(),
+        };
+        let response = create_bridge_token(
+            State(state.clone()),
+            auth,
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("health_connect".to_string()),
+                label: Some("Daily totals phone".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0;
+        let source_sample_id = format!("health_connect:steps:{}", Uuid::new_v4());
+        let request = |value: f64, replace_existing: Option<bool>| CreateHealthSampleRequest {
+            provider_id: Some("health_connect".to_string()),
+            source_sample_id: Some(source_sample_id.clone()),
+            kind: "steps".to_string(),
+            value,
+            unit: "count".to_string(),
+            recorded_at: Some(Utc::now()),
+            metadata: None,
+            replace_existing,
+        };
+
+        let writer = bridge_writer_from_token(&state, &response.token).await;
+        let first = create_sample(State(state.clone()), writer, Json(request(1200.0, Some(true))))
+            .await
+            .expect("first daily total should be stored")
+            .0;
+        assert_eq!(first.value, 1200.0);
+
+        let writer = bridge_writer_from_token(&state, &response.token).await;
+        let updated = create_sample(State(state.clone()), writer, Json(request(4800.0, Some(true))))
+            .await
+            .expect("later daily total should replace the earlier one")
+            .0;
+        assert_eq!(updated.id, first.id);
+        assert_eq!(updated.value, 4800.0);
+
+        let writer = bridge_writer_from_token(&state, &response.token).await;
+        let duplicate = create_sample(State(state.clone()), writer, Json(request(9999.0, None)))
+            .await
+            .expect_err("without replace_existing a duplicate is still rejected");
+        assert_eq!(duplicate.status, StatusCode::CONFLICT);
+
+        let rows: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM health_samples WHERE user_id = $1")
+                .bind(user.id)
+                .fetch_one(&state.pool)
+                .await
+                .expect("sample count should be readable");
+        assert_eq!(rows, 1);
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    fn manual_sample(value: f64) -> CreateHealthSampleRequest {
+        CreateHealthSampleRequest {
+            provider_id: Some("manual".to_string()),
+            source_sample_id: Some(format!("manual-{}", Uuid::new_v4())),
+            kind: "steps".to_string(),
+            value,
+            unit: "count".to_string(),
+            recorded_at: Some(Utc::now()),
+            metadata: None,
+            replace_existing: None,
+        }
+    }
+
+    fn session_writer(user: &UserRecord) -> HealthSampleWriter {
+        HealthSampleWriter {
+            user: user.clone().into(),
+            bridge_provider_id: None,
+        }
+    }
+
+    async fn sample_count(state: &AppState, user_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM health_samples WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&state.pool)
+            .await
+            .expect("sample count should be readable")
+    }
+
+    #[tokio::test]
+    async fn health_data_cannot_be_registered_without_consent() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        crate::health_consent::set_consent(&state, user.id, false).await.unwrap();
+
+        let refused = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(500.0)))
+            .await
+            .expect_err("samples are refused without consent");
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        let auth = AuthenticatedUser { user: user.clone().into() };
+        let daily = daily_summary(State(state.clone()), auth, Query(DailyHealthQuery { date: None })).await;
+        assert!(
+            matches!(daily, Err(ref error) if error.status == StatusCode::FORBIDDEN),
+            "health data can't be viewed without consent"
+        );
+
+        let status = crate::health_consent::set_consent(&state, user.id, true).await.unwrap();
+        assert!(status.consent);
+        assert!(status.purge_after.is_none(), "consenting again cancels the removal");
+        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(500.0)))
+            .await
+            .expect("samples are accepted after consent");
+        assert_eq!(sample_count(&state, user.id).await, 1);
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
+    async fn withdrawing_consent_revokes_sync_and_removes_data_after_grace_period() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let auth = AuthenticatedUser { user: user.clone().into() };
+        let token = create_bridge_token(
+            State(state.clone()),
+            auth,
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("health_connect".to_string()),
+                label: Some("Phone".to_string()),
+                expires_in_days: Some(30),
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0;
+        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(1200.0)))
+            .await
+            .expect("sample should be stored");
+        sqlx::query("UPDATE users SET health_data_purged_at = NULL WHERE id = $1")
+            .bind(user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+
+        let before = Utc::now();
+        let status = crate::health_consent::set_consent(&state, user.id, false).await.unwrap();
+        let purge_after = status.purge_after.expect("removal is scheduled");
+        let grace = purge_after - before;
+        assert!(grace >= Duration::hours(48) && grace < Duration::hours(48) + Duration::minutes(1), "{grace:?}");
+        let mut parts = request_parts_with_token(&token.token);
+        assert_unauthorized(
+            HealthSampleWriter::from_request_parts(&mut parts, &state).await,
+            "phone sync tokens are revoked on withdrawal",
+        );
+
+        // Withdrawing again doesn't postpone the removal.
+        let again = crate::health_consent::set_consent(&state, user.id, false).await.unwrap();
+        assert_eq!(again.purge_after, Some(purge_after));
+
+        // Inside the grace period nothing is removed.
+        crate::health_consent::purge_due(&state).await.unwrap();
+        assert_eq!(sample_count(&state, user.id).await, 1);
+
+        // After it, the data is gone and the removal is recorded.
+        sqlx::query("UPDATE users SET health_data_purge_after = now() - interval '1 minute' WHERE id = $1")
+            .bind(user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        crate::health_consent::purge_due(&state).await.unwrap();
+        assert_eq!(sample_count(&state, user.id).await, 0);
+        let tokens: i64 = sqlx::query_scalar("SELECT count(*) FROM health_bridge_tokens WHERE user_id = $1")
+            .bind(user.id)
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(tokens, 0);
+        let status = crate::health_consent::consent_status(&state, user.id).await.unwrap();
+        assert!(!status.consent);
+        assert!(status.purge_after.is_none());
+        assert!(status.purged_at.is_some());
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
+    async fn consenting_again_inside_the_grace_period_keeps_the_data() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(800.0)))
+            .await
+            .expect("sample should be stored");
+        crate::health_consent::set_consent(&state, user.id, false).await.unwrap();
+        crate::health_consent::set_consent(&state, user.id, true).await.unwrap();
+        sqlx::query("UPDATE users SET health_data_purge_after = now() - interval '1 minute' WHERE id = $1 AND health_data_purge_after IS NOT NULL")
+            .bind(user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        crate::health_consent::purge_due(&state).await.unwrap();
+        assert_eq!(sample_count(&state, user.id).await, 1);
 
         delete_test_user(&state, user.id).await;
     }
@@ -1359,8 +1593,11 @@ mod tests {
 
         sqlx::query(
             r#"
-            INSERT INTO users (id, email_blind_index, profile_ciphertext, password_hash, role, is_active)
-            VALUES ($1, $2, $3, 'test-password-hash', 'member', true)
+            INSERT INTO users (
+                id, email_blind_index, profile_ciphertext, password_hash, role, is_active,
+                health_data_consent
+            )
+            VALUES ($1, $2, $3, 'test-password-hash', 'member', true, true)
             "#,
         )
         .bind(id)

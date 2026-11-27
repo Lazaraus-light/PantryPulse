@@ -28,6 +28,7 @@ import type {
   HouseholdRecipe,
   HouseholdSharedMeal,
   HealthBridgeToken,
+  HealthConsentStatus,
   HealthTrendsResponse,
   HealthProvider,
   HealthSample,
@@ -149,6 +150,12 @@ export const api = {
       body: body(payload)
     }, token),
   exportAccount: (token: string) => request<unknown>("/account/export", {}, token),
+  healthConsent: (token: string) => request<HealthConsentStatus>("/account/health-consent", {}, token),
+  setHealthConsent: (token: string, consent: boolean) =>
+    request<HealthConsentStatus>("/account/health-consent", {
+      method: "PUT",
+      body: body({ consent })
+    }, token),
   importAccount: (token: string, payload: JsonBody) =>
     request<AccountImportResponse>("/account/import", {
       method: "POST",

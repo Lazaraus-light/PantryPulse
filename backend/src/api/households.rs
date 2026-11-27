@@ -17,18 +17,18 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_households).post(create_household))
-        .route("/:household_id/analytics", get(household_analytics))
+        .route("/{household_id}/analytics", get(household_analytics))
         .route(
-            "/:household_id/shared-meals",
+            "/{household_id}/shared-meals",
             get(list_shared_meals).post(create_shared_meal),
         )
-        .route("/:household_id/recipes", get(list_recipes).post(create_recipe))
+        .route("/{household_id}/recipes", get(list_recipes).post(create_recipe))
         .route(
-            "/:household_id/challenges",
+            "/{household_id}/challenges",
             get(list_challenges).post(create_challenge),
         )
         .route(
-            "/:household_id/challenges/:challenge_id/checkins",
+            "/{household_id}/challenges/{challenge_id}/checkins",
             post(create_challenge_checkin),
         )
 }
