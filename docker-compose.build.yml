@@ -1,0 +1,23 @@
+# Build images from this checkout instead of pulling them from GHCR.
+# Use this for development or before the first release is published:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+services:
+  init:
+    image: pantrypulse-backend:local
+    pull_policy: never
+
+  backend:
+    image: pantrypulse-backend:local
+    pull_policy: build
+    build:
+      context: ./backend
+
+  frontend:
+    image: pantrypulse-frontend:local
+    pull_policy: build
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: /api

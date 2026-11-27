@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../../services/api";
-import type { DailyHealthResponse, Goal, HealthProvider, HealthSample, User } from "../../types";
+import type { DailyHealthResponse, Goal, HealthConsentStatus, HealthProvider, HealthSample, User } from "../../types";
+import { HealthConsentCard } from "./HealthConsentCard";
 import { HealthEntriesPanel } from "./HealthEntriesPanel";
 import { HealthManualLogPanel } from "./HealthManualLogPanel";
 import { HealthProviderConnectionPrompt } from "./HealthProviderConnectionPrompt";
@@ -26,7 +27,9 @@ export function HealthView({
   onChanged,
   onUserSaved,
   onError,
-  user
+  user,
+  healthConsent,
+  onHealthConsentChange
 }: {
   token: string;
   goal: Goal;
@@ -37,6 +40,9 @@ export function HealthView({
   onUserSaved: (user: User) => void;
   onError: (error: unknown) => void;
   user: User;
+  /** `null` while loading. Without consent only the consent card is shown. */
+  healthConsent?: HealthConsentStatus | null;
+  onHealthConsentChange?: (status: HealthConsentStatus) => void | Promise<void>;
 }) {
   const [mode, setMode] = useState<ManualHealthMode>("walk");
   const [activityType, setActivityType] = useState("walking");
@@ -101,6 +107,19 @@ export function HealthView({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (healthConsent && !healthConsent.consent) {
+    return (
+      <section className="view-stack">
+        <HealthConsentCard
+          token={token}
+          status={healthConsent}
+          onStatusChange={(next) => onHealthConsentChange?.(next)}
+          onError={onError}
+        />
+      </section>
+    );
   }
 
   return (

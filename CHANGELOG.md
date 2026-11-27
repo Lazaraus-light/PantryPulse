@@ -2,6 +2,16 @@
 
 Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Progress](PROGRESS.md), [Architecture](ARCHITECTURE.md), [API](API.md).
 
+## Unreleased
+
+- Self-hosting: zero-config `docker compose up -d` with generated secrets, self-signed HTTPS and release images on GHCR; Traefik and build-from-source variants.
+- Android app (`mobile/android`): the web app plus Health Connect sync, home-server certificate pinning, and signed APKs on GitHub Releases.
+- Health samples accept `replace_existing` so running daily totals update in place; daily totals are stamped at local noon.
+- Dependencies updated to current releases across backend (axum 0.8, sqlx 0.9, jsonwebtoken 12, RustCrypto 0.11 generation), frontend (React 19, TypeScript 7, Vite 8.4, Vitest 5), Android (AGP 9.5, Gradle 9.9, Kotlin 2.4, compileSdk 37) and base images (Debian 13, Node 26, nginx 1.30).
+- Health data consent: health samples, phone sync and body measurements require explicit consent. Withdrawing it warns that registered health data must be removed and deletes it after a 48-hour grace period (cancelled by consenting again).
+- Data loading on app start no longer lets one failing request blank unrelated screens. End-to-end tests updated for the current API and admin sections, and added to CI.
+- Security fixes from the 2026-11-27 review; see [SECURITY.md](SECURITY.md#security-review-2026-11-27). Password changes now end other sessions.
+
 ## 0.1.0 - Phase 1 Foundation
 
 - Added simplified Today/Health/+/Diary/Settings navigation with a unified quick-add flow.

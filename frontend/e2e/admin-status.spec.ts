@@ -1,5 +1,17 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
+// API paths the app requested that these mocks don't answer. Checked after
+// every test so new endpoints can't silently break the page under test.
+let unhandledApiPaths: string[] = [];
+
+test.beforeEach(() => {
+  unhandledApiPaths = [];
+});
+
+test.afterEach(() => {
+  expect(unhandledApiPaths, "API calls without a mock").toEqual([]);
+});
+
 test("normal users do not see role labels or admin navigation", async ({ page }) => {
   await bootAs(page, user({ is_admin: false }));
 
@@ -26,10 +38,16 @@ test("admin users see status and provider details under Settings > Admin", async
   await page.getByRole("button", { name: "Admin" }).click();
 
   await expect(page.getByRole("heading", { name: "Admin status" })).toBeVisible();
-  await expect(page.getByText("OpenAPI")).toBeVisible();
+
+  // Provider details live in the Integrations section.
+  await page.getByRole("button", { name: "Integrations" }).click();
   await expect(page.getByRole("heading", { name: "Provider status" })).toBeVisible();
   await expect(page.getByText("Garmin", { exact: true })).toBeVisible();
   await expect(page.getByText("GARMIN_CLIENT_ID is not configured")).toBeVisible();
+
+  // API and runtime details live in the Diagnostics section.
+  await page.getByRole("button", { name: "Diagnostics" }).click();
+  await expect(page.getByText("OpenAPI")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Diagnostics" })).toBeVisible();
 });
 
@@ -45,7 +63,51 @@ test("health page keeps provider copy user-facing", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Sync demo data" })).toHaveCount(0);
 });
 
-async function bootAs(page: Page, currentUser: TestUser) {
+test("health data can't be logged until the user consents", async ({ page }) => {
+  const consentUpdates: unknown[] = [];
+  await bootAs(page, user({ is_admin: false }), { healthConsent: false, consentUpdates });
+
+  await page.goto("/#/health");
+
+  await expect(page.getByRole("heading", { name: "Health data consent" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log health data" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Connections" })).toHaveCount(0);
+
+  const give = page.getByRole("button", { name: "Give consent" });
+  await expect(give).toBeDisabled();
+  await page.getByRole("checkbox", { name: /I consent to PantryPulse processing my health data/ }).check();
+  await give.click();
+
+  await expect(page.getByRole("heading", { name: "Log health data" })).toBeVisible();
+  expect(consentUpdates).toEqual([{ consent: true }]);
+});
+
+test("withdrawing consent warns that registered health data will be removed", async ({ page }) => {
+  const consentUpdates: unknown[] = [];
+  await bootAs(page, user({ is_admin: false }), { healthConsent: true, consentUpdates });
+
+  await page.goto("/#/settings");
+  await page.getByRole("button", { name: "Data" }).click();
+
+  await expect(page.getByText(/By withdrawing consent, we are forced to remove the health data you have already registered/)).toBeVisible();
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("forced to remove the health data you have already registered");
+    void dialog.accept();
+  });
+  await page.getByRole("button", { name: "Withdraw consent" }).click();
+
+  await expect(page.getByText(/will be permanently deleted on/)).toBeVisible();
+  expect(consentUpdates).toEqual([{ consent: false }]);
+});
+
+type BootOptions = {
+  healthConsent?: boolean;
+  /** Collects the bodies of PUT /account/health-consent requests. */
+  consentUpdates?: unknown[];
+};
+
+async function bootAs(page: Page, currentUser: TestUser, options: BootOptions = {}) {
+  let consent = healthConsentStatus(options.healthConsent ?? true);
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/api/, "");
@@ -58,6 +120,25 @@ async function bootAs(page: Page, currentUser: TestUser) {
     }
     if (path === "/auth/me") {
       return json(route, currentUser);
+    }
+    if (path === "/account/health-consent") {
+      if (route.request().method() === "PUT") {
+        const update = route.request().postDataJSON() as { consent: boolean };
+        options.consentUpdates?.push(update);
+        consent = update.consent
+          ? healthConsentStatus(true)
+          : { ...healthConsentStatus(false), purge_after: "2026-05-19T12:00:00Z" };
+      }
+      return json(route, consent);
+    }
+    if (path === "/guidance/today") {
+      return json(route, guidance());
+    }
+    if (path === "/meal-plans" || path === "/leftovers" || path === "/auth/invitations") {
+      return json(route, []);
+    }
+    if (path === "/health/trends") {
+      return json(route, healthTrends());
     }
     if (path === "/meals/daily") {
       return json(route, dailyMeals());
@@ -97,6 +178,7 @@ async function bootAs(page: Page, currentUser: TestUser) {
         : json(route, { error: "admin access required" }, 403);
     }
 
+    unhandledApiPaths.push(path);
     return json(route, { error: `unhandled ${path}` }, 404);
   });
 
@@ -261,5 +343,45 @@ function adminProviderStatus() {
         admin_notes: ["GARMIN_CLIENT_ID is not configured"]
       }
     ]
+  };
+}
+
+function healthConsentStatus(consent: boolean) {
+  return {
+    consent,
+    updated_at: consent ? "2026-05-01T10:00:00Z" : null,
+    purge_after: null,
+    purged_at: null
+  };
+}
+
+function macroProgress() {
+  return { consumed: 0, target: 0, remaining: 0, percent: 0 };
+}
+
+function guidance() {
+  return {
+    date: "2026-05-17",
+    summary: "",
+    totals: { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
+    calories: macroProgress(),
+    protein_g: macroProgress(),
+    carbs_g: macroProgress(),
+    fat_g: macroProgress(),
+    fiber_g: macroProgress(),
+    items: [],
+    recipes: []
+  };
+}
+
+function healthTrends() {
+  const summary = { latest: null, change: null, average: null, points: 0 };
+  return {
+    days: 30,
+    start_date: "2026-04-18",
+    end_date: "2026-05-17",
+    weight: summary,
+    body_fat: summary,
+    points: []
   };
 }

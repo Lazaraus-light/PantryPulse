@@ -1,35 +1,113 @@
-# Single-file production deploy:
-# - Upload this file to the Docker host or Portainer stack.
-# - Provide required environment variables in the stack/host environment:
-#   POSTGRES_PASSWORD, JWT_SECRET, DATA_ENCRYPTION_KEY,
-#   ALTCHA_HMAC_SECRET, ALTCHA_HMAC_KEY_SECRET.
-# - Docker builds backend/frontend from:
-#   ${PANTRYPULSE_GIT_REPO:-https://github.com/lazaraus-light/PantryPulse.git}#${PANTRYPULSE_GIT_REF:-main}
-# - The external Docker network named "traefik" must exist and be attached to Traefik.
+# PantryPulse self-hosted stack.
+#
+#   docker compose up -d
+#
+# Then open https://<this-computer's-ip> on any device on your network and
+# accept the certificate warning once (the certificate is self-signed).
+# The first account you register becomes the admin.
+#
+# No configuration is required. On first start the `init` service generates
+# the database password, encryption key, and other secrets into the
+# `pantrypulse_secrets` volume, plus a self-signed HTTPS certificate.
+#
+# BACK UP the `pantrypulse_secrets` volume together with your database.
+# Without the encryption key in it, a database backup cannot be read.
+#
+# Optional: put overrides in a `.env` file next to this file, for example
+#   PANTRYPULSE_VERSION=1.2.0        pin a release instead of `latest`
+#   PANTRYPULSE_HTTP_PORT=8080       if ports 80/443 are already in use
+#   PANTRYPULSE_HTTPS_PORT=8443
+#   PANTRYPULSE_TLS_HOSTNAMES=192.168.1.50,pantry.home   extra certificate names
+# Any secret set in `.env` (JWT_SECRET, DATA_ENCRYPTION_KEY, ...) is used
+# instead of the generated one.
+#
+# Other variants:
+#   docker-compose.build.yml    build images from this checkout instead of pulling
+#   docker-compose.traefik.yml  public deployment behind Traefik
+
+# Bounded container logs (they contain client IP addresses).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-secrets-env: &secrets-env
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+  JWT_SECRET: ${JWT_SECRET:-}
+  ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:-}
+  ALTCHA_HMAC_KEY_SECRET: ${ALTCHA_HMAC_KEY_SECRET:-}
+
 services:
+  init:
+    image: ${PANTRYPULSE_REGISTRY:-ghcr.io/lazaraus-light}/pantrypulse-backend:${PANTRYPULSE_VERSION:-latest}
+    entrypoint: ["pantrypulse-init"]
+    user: "0:0"
+    restart: "no"
+    network_mode: none
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    environment:
+      <<: *secrets-env
+      PANTRYPULSE_TLS: ${PANTRYPULSE_TLS:-auto}
+      PANTRYPULSE_TLS_HOSTNAMES: ${PANTRYPULSE_TLS_HOSTNAMES:-}
+    volumes:
+      - pantrypulse_secrets:/secrets
+      - pantrypulse_tls:/tls
+      - postgres_data:/pgdata:ro
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$${POSTGRES_PASSWORD:-}" ] && [ -f /secrets/pantrypulse.env ]; then
+          POSTGRES_PASSWORD="$$(sed -n 's/^POSTGRES_PASSWORD=//p' /secrets/pantrypulse.env | head -n 1)"
+          export POSTGRES_PASSWORD
+        fi
+        exec docker-entrypoint.sh postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pantrypulse}
       POSTGRES_USER: ${POSTGRES_USER:-pantrypulse}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - pantrypulse_secrets:/secrets:ro
     networks:
       - internal
+    depends_on:
+      init:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pantrypulse} -d ${POSTGRES_DB:-pantrypulse}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   backend:
-    build:
-      context: "${PANTRYPULSE_GIT_REPO:-https://github.com/lazaraus-light/PantryPulse.git}#${PANTRYPULSE_GIT_REF:-main}:backend"
+    image: ${PANTRYPULSE_REGISTRY:-ghcr.io/lazaraus-light}/pantrypulse-backend:${PANTRYPULSE_VERSION:-latest}
     restart: unless-stopped
+    logging: *logging
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     environment:
+      <<: *secrets-env
       APP_MODE: ${APP_MODE:-production}
+      DATABASE_URL: ${DATABASE_URL:-}
+      POSTGRES_DB: ${POSTGRES_DB:-pantrypulse}
+      POSTGRES_USER: ${POSTGRES_USER:-pantrypulse}
+      BACKEND_HOST: 0.0.0.0
+      BACKEND_PORT: 8080
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       FEDERATION_ENABLED: ${FEDERATION_ENABLED:-false}
       ALLOW_PUBLIC_REGISTRATION: ${ALLOW_PUBLIC_REGISTRATION:-false}
       REGISTRATION_MODE: ${REGISTRATION_MODE:-first_user_then_invite}
@@ -43,16 +121,9 @@ services:
       THEMEALDB_API_KEY: ${THEMEALDB_API_KEY:-1}
       AI_PROVIDER_MODE: ${AI_PROVIDER_MODE:-disabled}
       AI_PROVIDER_ENDPOINT: ${AI_PROVIDER_ENDPOINT:-}
-      DATABASE_URL: postgres://${POSTGRES_USER:-pantrypulse}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pantrypulse}
-      BACKEND_HOST: 0.0.0.0
-      BACKEND_PORT: 8080
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-86400}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-5242880}
-      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY}
-      ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:?Set ALTCHA_HMAC_SECRET}
-      ALTCHA_HMAC_KEY_SECRET: ${ALTCHA_HMAC_KEY_SECRET:?Set ALTCHA_HMAC_KEY_SECRET}
       AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-300}
       AUTH_REGISTER_RATE_LIMIT_ATTEMPTS: ${AUTH_REGISTER_RATE_LIMIT_ATTEMPTS:-10}
       AUTH_LOGIN_RATE_LIMIT_ATTEMPTS: ${AUTH_LOGIN_RATE_LIMIT_ATTEMPTS:-10}
@@ -66,54 +137,47 @@ services:
       HEALTH_SYNC_RATE_LIMIT_ATTEMPTS: ${HEALTH_SYNC_RATE_LIMIT_ATTEMPTS:-20}
       ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS: ${ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS:-10}
       ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS: ${ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS:-5}
-      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+    volumes:
+      - pantrypulse_secrets:/secrets:ro
+    networks:
+      - internal
     depends_on:
+      init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=traefik"
-      - "traefik.http.routers.pantrypulse-api.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`) && PathPrefix(`/api`)"
-      - "traefik.http.routers.pantrypulse-api.entrypoints=websecure"
-      - "traefik.http.routers.pantrypulse-api.tls=true"
-      - "traefik.http.routers.pantrypulse-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
-      - "traefik.http.routers.pantrypulse-api.priority=100"
-      - "traefik.http.services.pantrypulse-api.loadbalancer.server.port=8080"
-    networks:
-      - internal
-      - traefik
 
   frontend:
-    container_name: pantrypulse_gramzon_no
-    build:
-      context: "${PANTRYPULSE_GIT_REPO:-https://github.com/lazaraus-light/PantryPulse.git}#${PANTRYPULSE_GIT_REF:-main}:frontend"
-      args:
-        VITE_API_BASE_URL: /api
-    environment:
-      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-pantrypulse.gramzon.no}
+    image: ${PANTRYPULSE_REGISTRY:-ghcr.io/lazaraus-light}/pantrypulse-frontend:${PANTRYPULSE_VERSION:-latest}
     restart: unless-stopped
-    depends_on:
-      - backend
+    logging: *logging
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # nginx starts as root to bind ports 80/443 and read the TLS key, then
+    # drops to its worker user.
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    environment:
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-_}
+      PANTRYPULSE_TLS: ${PANTRYPULSE_TLS:-auto}
+      PANTRYPULSE_HTTPS_PORT: ${PANTRYPULSE_HTTPS_PORT:-443}
     ports:
-      - "${LOCAL_FRONTEND_BIND:-127.0.0.1}:${LOCAL_FRONTEND_PORT:-3000}:80"
-    labels:
-      - "traefik.enable=true"
-      - "traefik.docker.network=traefik"
-      - "traefik.http.routers.pantrypulse.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`)"
-      - "traefik.http.routers.pantrypulse.entrypoints=websecure"
-      - "traefik.http.routers.pantrypulse.tls=true"
-      - "traefik.http.routers.pantrypulse.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
-      - "traefik.http.routers.pantrypulse.priority=1"
-      - "traefik.http.services.pantrypulse.loadbalancer.server.port=80"
+      - "${PANTRYPULSE_BIND:-0.0.0.0}:${PANTRYPULSE_HTTP_PORT:-80}:80"
+      - "${PANTRYPULSE_BIND:-0.0.0.0}:${PANTRYPULSE_HTTPS_PORT:-443}:443"
+    volumes:
+      - pantrypulse_tls:/etc/pantrypulse/tls:ro
     networks:
       - internal
-      - traefik
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
 
 volumes:
   postgres_data:
+  pantrypulse_secrets:
+  pantrypulse_tls:
 
 networks:
   internal:
     driver: bridge
-  traefik:
-    external: true

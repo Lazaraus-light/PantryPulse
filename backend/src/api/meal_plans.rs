@@ -30,8 +30,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_planned_meals).post(create_planned_meal))
         .route("/shopping-list", post(create_shopping_list_from_plan))
-        .route("/:planned_meal_id", patch(update_planned_meal).delete(delete_planned_meal))
-        .route("/:planned_meal_id/log", post(log_planned_meal))
+        .route("/{planned_meal_id}", patch(update_planned_meal).delete(delete_planned_meal))
+        .route("/{planned_meal_id}/log", post(log_planned_meal))
 }
 
 #[derive(Deserialize, IntoParams, ToSchema)]
@@ -492,23 +492,21 @@ async fn planned_meal_records_for_range(
     end_date: NaiveDate,
     only_planned: bool,
 ) -> Result<Vec<PlannedMealRecord>, AppError> {
-    let status_clause = if only_planned { "AND status = 'planned'" } else { "" };
-    let query = format!(
+    sqlx::query_as::<_, PlannedMealRecord>(
         r#"
         SELECT id, household_id, food_id, recipe_id, planned_date, status, plan_ciphertext, created_at, updated_at
         FROM planned_meals
         WHERE user_id = $1
           AND planned_date >= $2
           AND planned_date <= $3
-          {status_clause}
+          AND (NOT $4 OR status = 'planned')
         ORDER BY planned_date ASC, created_at ASC
-        "#
-    );
-
-    sqlx::query_as::<_, PlannedMealRecord>(&query)
-        .bind(user_id)
-        .bind(start_date)
-        .bind(end_date)
+        "#,
+    )
+    .bind(user_id)
+    .bind(start_date)
+    .bind(end_date)
+    .bind(only_planned)
         .fetch_all(&state.pool)
         .await
         .map_err(AppError::from)

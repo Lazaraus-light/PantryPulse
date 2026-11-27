@@ -21,6 +21,7 @@ import type {
   Food,
   FoodEntryDraft,
   Goal,
+  HealthConsentStatus,
   Household,
   HealthProvider,
   PlannedMeal,
@@ -44,6 +45,7 @@ export default function App() {
   const [foods, setFoods] = useState<Food[]>([]);
   const [healthDaily, setHealthDaily] = useState<DailyHealthResponse>(emptyHealth);
   const [healthProviders, setHealthProviders] = useState<HealthProvider[]>([]);
+  const [healthConsent, setHealthConsent] = useState<HealthConsentStatus | null>(null);
   const [plannedMeals, setPlannedMeals] = useState<PlannedMeal[]>([]);
   const [leftovers, setLeftovers] = useState<RecipeLeftover[]>([]);
   const [externalRecipeProviders, setExternalRecipeProviders] = useState<ExternalRecipeProvider[]>([]);
@@ -114,44 +116,58 @@ export default function App() {
     setLoading(true);
     try {
       const today = todayIso();
-      const [dailyMeals, todayGuidance, currentGoal, foodList, todayPlannedMeals, leftoverList] = await Promise.all([
-        api.dailyMeals(token),
-        api.todayGuidance(token),
-        api.getGoal(token),
-        api.listFoods(token),
-        api.mealPlans(token, today, today),
-        api.leftovers(token)
+      // Each source loads on its own, so one failing request doesn't leave
+      // unrelated screens empty. The first error is shown as a notice.
+      const errors: unknown[] = [];
+      const load = <T,>(request: Promise<T>, apply: (value: T) => void) =>
+        request.then(apply, (error: unknown) => {
+          errors.push(error);
+        });
+
+      const consent = await api.healthConsent(token).catch((error: unknown) => {
+        errors.push(error);
+        return null;
+      });
+      setHealthConsent(consent);
+
+      await Promise.all([
+        load(api.dailyMeals(token), setDaily),
+        load(api.todayGuidance(token), setGuidance),
+        load(api.getGoal(token), setGoal),
+        load(api.listFoods(token), setFoods),
+        load(api.mealPlans(token, today, today), setPlannedMeals),
+        load(api.leftovers(token), setLeftovers),
+        // Health data can only be read with consent.
+        consent?.consent ? load(api.dailyHealth(token), setHealthDaily) : Promise.resolve(setHealthDaily(emptyHealth)),
+        load(api.healthProviders(token), setHealthProviders),
+        load(api.externalRecipeProviders(token), setExternalRecipeProviders),
+        load(api.ocrDrafts(token), setDrafts),
+        load(api.aiStatus(token), setAiStatus),
+        load(api.households(token), setHouseholds)
       ]);
-      setDaily(dailyMeals);
-      setGuidance(todayGuidance);
-      setGoal(currentGoal);
-      setFoods(foodList);
-      setPlannedMeals(todayPlannedMeals);
-      setLeftovers(leftoverList);
-      const [healthSummary, providerList, recipeProviderList, draftList, currentAiStatus, householdList] = await Promise.all([
-        api.dailyHealth(token),
-        api.healthProviders(token),
-        api.externalRecipeProviders(token),
-        api.ocrDrafts(token),
-        api.aiStatus(token),
-        api.households(token)
-      ]);
-      setHealthDaily(healthSummary);
-      setHealthProviders(providerList);
-      setExternalRecipeProviders(recipeProviderList);
-      setDrafts(draftList);
-      setAiStatus(currentAiStatus);
-      setHouseholds(householdList);
 
       if (user?.is_admin) {
         api.adminSettings(token).then(setAdminSettings).catch(() => undefined);
         api.adminProviderStatus(token).then((response) => setAdminProviderStatus(response.providers)).catch(() => undefined);
+      }
+      if (errors.length > 0) {
+        setNotice(messageFor(errors[0]));
       }
     } catch (error) {
       setNotice(messageFor(error));
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleHealthConsentChange(next: HealthConsentStatus) {
+    setHealthConsent(next);
+    setNotice(
+      next.consent
+        ? "Thanks. You can now register health data."
+        : "Consent withdrawn. Your registered health data will be deleted in 48 hours unless you give consent again."
+    );
+    await refreshAppData();
   }
 
   function handleAuth(authToken: string, profile: User) {
@@ -306,6 +322,8 @@ export default function App() {
           }}
           onUserSaved={setUser}
           onError={(error) => setNotice(messageFor(error))}
+          healthConsent={healthConsent}
+          onHealthConsentChange={handleHealthConsentChange}
         />
       ) : null}
 
@@ -378,6 +396,9 @@ export default function App() {
           onRefresh={refreshAppData}
           onUserSaved={setUser}
           onSignOut={signOut}
+          onSessionRenewed={handleAuth}
+          healthConsent={healthConsent}
+          onHealthConsentChange={handleHealthConsentChange}
         />
       ) : null}
     </AppLayout>

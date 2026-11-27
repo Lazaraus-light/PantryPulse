@@ -1,0 +1,77 @@
+# Public deployment behind Traefik (pantrypulse.gramzon.no).
+#
+#   docker compose --env-file runtime.env \
+#     -f docker-compose.yml -f docker-compose.traefik.yml up -d --build
+#
+# Differences from the self-hosted stack:
+# - Images are built from the Git repository instead of pulled from GHCR.
+# - Secrets must come from the env file; nothing is generated.
+# - Traefik terminates TLS, so the frontend serves plain HTTP.
+# - The external Docker network "traefik" must exist and be attached to Traefik.
+#
+# Set PANTRYPULSE_BIND=127.0.0.1 PANTRYPULSE_HTTP_PORT=3000
+# PANTRYPULSE_HTTPS_PORT=3443 so the published ports don't clash with Traefik
+# (scripts/remote-deploy-compose.sh does this).
+
+services:
+  init:
+    image: pantrypulse-backend:local
+    pull_policy: never
+    environment:
+      PANTRYPULSE_TLS: "off"
+
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+
+  backend:
+    image: pantrypulse-backend:local
+    pull_policy: build
+    build:
+      context: "${PANTRYPULSE_GIT_REPO:-https://github.com/lazaraus-light/PantryPulse.git}#${PANTRYPULSE_GIT_REF:-main}:backend"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY}
+      ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:?Set ALTCHA_HMAC_SECRET}
+      ALTCHA_HMAC_KEY_SECRET: ${ALTCHA_HMAC_KEY_SECRET:?Set ALTCHA_HMAC_KEY_SECRET}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.pantrypulse-api.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.pantrypulse-api.entrypoints=websecure"
+      - "traefik.http.routers.pantrypulse-api.tls=true"
+      - "traefik.http.routers.pantrypulse-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse-api.priority=100"
+      - "traefik.http.services.pantrypulse-api.loadbalancer.server.port=8080"
+    networks:
+      - internal
+      - traefik
+
+  frontend:
+    container_name: pantrypulse_gramzon_no
+    image: pantrypulse-frontend:local
+    pull_policy: build
+    build:
+      context: "${PANTRYPULSE_GIT_REPO:-https://github.com/lazaraus-light/PantryPulse.git}#${PANTRYPULSE_GIT_REF:-main}:frontend"
+      args:
+        VITE_API_BASE_URL: /api
+    environment:
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-pantrypulse.gramzon.no}
+      PANTRYPULSE_TLS: "off"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.pantrypulse.rule=Host(`${TRAEFIK_HOST:-pantrypulse.gramzon.no}`)"
+      - "traefik.http.routers.pantrypulse.entrypoints=websecure"
+      - "traefik.http.routers.pantrypulse.tls=true"
+      - "traefik.http.routers.pantrypulse.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse.priority=1"
+      - "traefik.http.services.pantrypulse.loadbalancer.server.port=80"
+    networks:
+      - internal
+      - traefik
+
+networks:
+  traefik:
+    external: true

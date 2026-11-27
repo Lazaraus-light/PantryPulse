@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PantryPulse</string>
+
+    <string name="setup_title">Welcome to PantryPulse</string>
+    <string name="setup_intro">Choose where your PantryPulse account lives. You can change this later.</string>
+    <string name="setup_public_button">Use PantryPulse online</string>
+    <string name="setup_public_caption">%1$s · invite only</string>
+    <string name="setup_own_heading">Or use your own server</string>
+    <string name="setup_own_help">If PantryPulse runs on a computer in your home, enter its address. This phone must be on the same Wi‑Fi.</string>
+    <string name="setup_address_hint">Server address, for example 192.168.1.50</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_checking">Checking %1$s…</string>
+
+    <string name="trust_title">Trust your home server?</string>
+    <string name="trust_message">This is the first time this phone connects to %1$s.\n\nHome servers create their own security certificate, so your phone can\'t check it automatically. Only continue if this is your PantryPulse server.\n\nSecurity code:\n%2$s\n\nThe same code is shown in the server\'s setup log (docker compose logs init).</string>
+    <string name="trust_accept">Trust</string>
+
+    <string name="error_offline_title">Can\'t reach PantryPulse</string>
+    <string name="error_offline_message">%1$s didn\'t answer. Check your connection. For a home server, make sure this phone is on the same Wi‑Fi.</string>
+    <string name="error_certificate_title">Security certificate changed</string>
+    <string name="error_certificate_message">%1$s is using a different security certificate than before. If you reinstalled your server, choose Change server and connect again. Otherwise, don\'t continue.</string>
+    <string name="action_retry">Try again</string>
+    <string name="action_change_server">Change server</string>
+
+    <string name="rationale_title">How PantryPulse uses your health data</string>
+    <string name="rationale_body">When you turn on health sync, PantryPulse reads your steps, active calories, exercise time, sleep, weight and body fat from Health Connect.\n\nThese values are sent only to the PantryPulse server you chose in this app, where they are stored encrypted and shown in your Health and Today screens. They are never shared with anyone else.\n\nYou can turn health sync off at any time in PantryPulse under Settings › Devices, or remove access in Health Connect.</string>
+</resources>

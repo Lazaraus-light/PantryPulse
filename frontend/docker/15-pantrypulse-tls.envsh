@@ -1,0 +1,27 @@
+#!/bin/sh
+# Sourced by the nginx image entrypoint before templates are rendered.
+#
+# PANTRYPULSE_TLS=auto (default): serve HTTPS when a certificate is mounted at
+#   /etc/pantrypulse/tls, otherwise plain HTTP (behind Traefik, k3s, etc.).
+# PANTRYPULSE_TLS=off: always plain HTTP.
+#
+# This file is sourced, so it must not call `exit` or enable `set -e`.
+
+pantrypulse_tls_mode="${PANTRYPULSE_TLS:-auto}"
+
+if [ "$pantrypulse_tls_mode" != "off" ] \
+  && [ -s /etc/pantrypulse/tls/cert.pem ] \
+  && [ -s /etc/pantrypulse/tls/key.pem ]; then
+  if [ "${PANTRYPULSE_HTTPS_PORT:-443}" = "443" ]; then
+    PANTRYPULSE_HTTPS_PORT_SUFFIX=""
+  else
+    PANTRYPULSE_HTTPS_PORT_SUFFIX=":${PANTRYPULSE_HTTPS_PORT}"
+  fi
+  export PANTRYPULSE_HTTPS_PORT_SUFFIX
+  cp /etc/nginx/pantrypulse/https.conf.template /etc/nginx/templates/default.conf.template
+  echo "pantrypulse: serving HTTPS with the self-signed certificate"
+else
+  echo "pantrypulse: serving plain HTTP (PANTRYPULSE_TLS=$pantrypulse_tls_mode)"
+fi
+
+unset pantrypulse_tls_mode

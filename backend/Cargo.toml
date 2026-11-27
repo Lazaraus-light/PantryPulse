@@ -4,27 +4,28 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-altcha = "0.1"
-argon2 = "0.5"
+altcha = "1.1"
+argon2 = "0.6"
 async-trait = "0.1"
-axum = { version = "0.7", features = ["macros"] }
-base64 = "0.22"
-chacha20poly1305 = { version = "0.10", features = ["std"] }
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.23"
+chacha20poly1305 = { version = "0.11", features = ["getrandom"] }
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
+getrandom = "0.4"
 hex = "0.4"
-hmac = "0.12"
-jsonwebtoken = "9"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+hmac = "0.13"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
-thiserror = "1"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-utoipa = { version = "5", features = ["chrono", "uuid"] }
+utoipa = { version = "6", features = ["chrono", "uuid"] }
 uuid = { version = "1", features = ["serde", "v4"] }

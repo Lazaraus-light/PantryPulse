@@ -1,21 +1,24 @@
 import { AlertTriangle, BookOpen, Copy, Database, Download, KeyRound, LogOut, MailPlus, Package, Palette, Save, Settings, ShoppingCart, Smartphone, Target, Trash2, Upload, UserCircle, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent, FormEvent, ReactElement } from "react";
 import { ThemeSelector } from "../components/ThemeSelector";
 import { AdminView } from "../features/admin/AdminView";
 import { GoalsView } from "../features/goals/GoalsView";
+import { AndroidSyncPanel } from "../features/health/AndroidSyncPanel";
+import { HealthConsentCard } from "../features/health/HealthConsentCard";
 import { HealthBridgeTokensView } from "../features/health/HealthBridgeTokensView";
 import { HouseholdView } from "../features/households/HouseholdView";
 import { PantryView } from "../features/pantry/PantryView";
 import { RecipesView } from "../features/recipes/RecipesView";
 import { ShoppingListsView } from "../features/shopping/ShoppingListsView";
 import type { SettingsTab } from "../routes/routes";
+import { androidApp, isAndroidApp } from "../services/androidApp";
 import { api } from "../services/api";
-import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthProvider, Household, Invitation, User } from "../types";
+import type { AdminProviderStatus, AdminSettings, AiStatus, ExternalRecipeProvider, FederationStatus, Food, Goal, HealthConsentStatus, HealthProvider, Household, Invitation, User } from "../types";
 import { confirmAction } from "../utils/confirm";
 import { estimateProfileMetrics } from "../utils/goalEstimates";
 
-const settingsTabMeta: Record<SettingsTab, { icon: JSX.Element; label: string }> = {
+const settingsTabMeta: Record<SettingsTab, { icon: ReactElement; label: string }> = {
   profile: { icon: <UserCircle size={16} />, label: "Profile" },
   goals: { icon: <Target size={16} />, label: "Goals" },
   household: { icon: <Users size={16} />, label: "Household" },
@@ -56,7 +59,10 @@ export function SettingsPage({
   onGoalSaved,
   onRefresh,
   onUserSaved,
-  onSignOut
+  onSignOut,
+  onSessionRenewed,
+  healthConsent,
+  onHealthConsentChange
 }: {
   adminSettings: AdminSettings | null;
   adminProviderStatus: AdminProviderStatus[];
@@ -77,6 +83,10 @@ export function SettingsPage({
   onRefresh: () => Promise<void>;
   onUserSaved: (user: User) => void;
   onSignOut: () => void;
+  onSessionRenewed?: (token: string, user: User) => void;
+  /** `null` while loading; body measurements are locked without consent. */
+  healthConsent?: HealthConsentStatus | null;
+  onHealthConsentChange?: (status: HealthConsentStatus) => void | Promise<void>;
 }) {
   const [tab, setTab] = useState<SettingsTab>("profile");
   const [profileBusy, setProfileBusy] = useState(false);
@@ -147,6 +157,8 @@ export function SettingsPage({
     }
   }
 
+  const measurementsLocked = Boolean(healthConsent && !healthConsent.consent);
+
   async function changePassword(event: FormEvent) {
     event.preventDefault();
     if (newPassword !== confirmPassword) {
@@ -159,7 +171,11 @@ export function SettingsPage({
         current_password: currentPassword,
         new_password: newPassword
       });
-      onUserSaved(response.user);
+      if (response.token && onSessionRenewed) {
+        onSessionRenewed(response.token, response.user);
+      } else {
+        onUserSaved(response.user);
+      }
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -175,13 +191,19 @@ export function SettingsPage({
     setExportBusy(true);
     try {
       const accountExport = await api.exportAccount(token);
-      const blob = new Blob([JSON.stringify(accountExport, null, 2)], {
-        type: "application/json"
-      });
+      const content = JSON.stringify(accountExport, null, 2);
+      const fileName = `pantrypulse-export-${new Date().toISOString().slice(0, 10)}.json`;
+      if (isAndroidApp()) {
+        // Browser downloads don't work inside the Android app; it saves the file itself.
+        const { saved } = await androidApp.saveFile(fileName, "application/json", content);
+        if (saved) await onChanged("Account export saved.");
+        return;
+      }
+      const blob = new Blob([content], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `pantrypulse-export-${new Date().toISOString().slice(0, 10)}.json`;
+      link.download = fileName;
       link.click();
       URL.revokeObjectURL(url);
       await onChanged("Account export downloaded.");
@@ -337,29 +359,32 @@ export function SettingsPage({
                 </label>
                 <label>
                   Weight (kg)
-                  <input value={weightKg} onChange={(event) => setWeightKg(event.target.value)} min="1" max="500" step="0.1" type="number" />
+                  <input value={weightKg} disabled={measurementsLocked} onChange={(event) => setWeightKg(event.target.value)} min="1" max="500" step="0.1" type="number" />
                 </label>
                 <label>
                   Height (cm)
-                  <input value={heightCm} onChange={(event) => setHeightCm(event.target.value)} min="30" max="260" step="0.1" type="number" />
+                  <input value={heightCm} disabled={measurementsLocked} onChange={(event) => setHeightCm(event.target.value)} min="30" max="260" step="0.1" type="number" />
                 </label>
                 <label>
                   Body fat (%)
-                  <input value={bodyFatPercent} onChange={(event) => setBodyFatPercent(event.target.value)} min="0" max="80" step="0.1" type="number" />
+                  <input value={bodyFatPercent} disabled={measurementsLocked} onChange={(event) => setBodyFatPercent(event.target.value)} min="0" max="80" step="0.1" type="number" />
                 </label>
                 <label>
                   Birth year
-                  <input value={birthYear} onChange={(event) => setBirthYear(event.target.value)} min="1900" max={new Date().getFullYear() - 13} step="1" type="number" />
+                  <input value={birthYear} disabled={measurementsLocked} onChange={(event) => setBirthYear(event.target.value)} min="1900" max={new Date().getFullYear() - 13} step="1" type="number" />
                 </label>
                 <label>
                   Sex for BMR formula
-                  <select value={sexForBmr} onChange={(event) => setSexForBmr(event.target.value)}>
+                  <select disabled={measurementsLocked} value={sexForBmr} onChange={(event) => setSexForBmr(event.target.value)}>
                     <option value="">Not set</option>
                     <option value="female">Female</option>
                     <option value="male">Male</option>
                   </select>
                 </label>
               </div>
+              {measurementsLocked ? (
+                <p className="notice">Body measurements are health data. Give health data consent under Settings › Data to add or change them.</p>
+              ) : null}
               <button className="primary-button" disabled={profileBusy || !displayName.trim()} type="submit">
                 <Save size={18} />
                 Save profile
@@ -546,12 +571,22 @@ export function SettingsPage({
       ) : null}
 
       {tab === "devices" ? (
-        <HealthBridgeTokensView
-          healthProviders={healthProviders}
-          token={token}
-          onChanged={onChanged}
-          onError={onError}
-        />
+        <>
+          {isAndroidApp() ? (
+            <AndroidSyncPanel
+              token={token}
+              healthConsent={healthConsent ?? null}
+              onChanged={onChanged}
+              onError={onError}
+            />
+          ) : null}
+          <HealthBridgeTokensView
+            healthProviders={healthProviders}
+            token={token}
+            onChanged={onChanged}
+            onError={onError}
+          />
+        </>
       ) : null}
 
       {tab === "admin" && isAdmin ? (
@@ -567,6 +602,15 @@ export function SettingsPage({
           serverStatus={serverStatus}
           token={token}
           onChanged={onChanged}
+          onError={onError}
+        />
+      ) : null}
+
+      {tab === "data" && healthConsent ? (
+        <HealthConsentCard
+          token={token}
+          status={healthConsent}
+          onStatusChange={(next) => onHealthConsentChange?.(next)}
           onError={onError}
         />
       ) : null}

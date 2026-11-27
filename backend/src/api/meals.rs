@@ -22,8 +22,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/daily", get(list_daily_meals))
         .route("/", post(create_meal_log))
-        .route("/:meal_log_id", patch(update_meal_log).delete(delete_meal_log))
-        .route("/:meal_log_id/copy", post(copy_meal_log))
+        .route("/{meal_log_id}", patch(update_meal_log).delete(delete_meal_log))
+        .route("/{meal_log_id}/copy", post(copy_meal_log))
 }
 
 #[derive(Deserialize, ToSchema)]

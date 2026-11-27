@@ -1,0 +1,7 @@
+blank_issues_enabled: false
+contact_links:
+  # Requires "Private vulnerability reporting" to be enabled under
+  # Settings › Code security on the GitHub repository.
+  - name: Security problem
+    url: https://github.com/lazaraus-light/PantryPulse/security/advisories/new
+    about: Report vulnerabilities privately, not as a public issue. See SECURITY.md.

@@ -1,5 +1,17 @@
 # PantryPulse
 
+[![CI](https://github.com/lazaraus-light/PantryPulse/actions/workflows/ci.yml/badge.svg)](https://github.com/lazaraus-light/PantryPulse/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/lazaraus-light/PantryPulse?include_prereleases&sort=semver)](https://github.com/lazaraus-light/PantryPulse/releases)
+[![License](https://img.shields.io/github/license/lazaraus-light/PantryPulse)](LICENSE.MD)
+
+[![Backend dependencies](https://deps.rs/repo/github/lazaraus-light/PantryPulse/status.svg?path=backend)](https://deps.rs/repo/github/lazaraus-light/PantryPulse?path=backend)
+[![React](https://img.shields.io/github/package-json/dependency-version/lazaraus-light/PantryPulse/react?filename=frontend%2Fpackage.json&logo=react)](frontend/package.json)
+[![Vite](https://img.shields.io/github/package-json/dependency-version/lazaraus-light/PantryPulse/dev/vite?filename=frontend%2Fpackage.json&logo=vite)](frontend/package.json)
+[![TypeScript](https://img.shields.io/github/package-json/dependency-version/lazaraus-light/PantryPulse/dev/typescript?filename=frontend%2Fpackage.json&logo=typescript)](frontend/package.json)
+[![Rust](https://img.shields.io/badge/Rust-axum%200.8%20%C2%B7%20sqlx%200.9-orange?logo=rust)](backend/Cargo.toml)
+[![Android](https://img.shields.io/badge/Android-10%2B%20%C2%B7%20Health%20Connect-3DDC84?logo=android)](mobile/android/README.md)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql)](docker-compose.yml)
+
 PantryPulse is a privacy-first, self-hostable food logging and health tracking app built with a React/Vite frontend, Rust/Axum backend, and PostgreSQL storage. The current app includes food logging, macro goals, pantry and shopping workflows, weekly meal planning, recipe leftovers, recipe suggestions, account portability, health sample tracking, Samsung Health and Apple Health bridge scaffolds, admin-only diagnostics, and application-level encryption at rest for user-owned payloads.
 
 ## Table Of Contents
@@ -25,7 +37,7 @@ The active build includes:
 - Private and household shopping lists, pantry inventory with readiness scoring and expiring-soon prompts, recipes, weekly meal planning with repeat/move/skip and batch-plan shortcuts, encrypted recipe leftovers with after-log prompts, use-by dates, and storage grouping, external TheMealDB import, recipe logging, and missing-ingredient shopping actions.
 - Account export, import, and password-confirmed account deletion.
 - User password changes, reset-token backed recovery endpoints, and admin-issued one-time temporary passwords for invite-only account recovery.
-- Health bridge token management for native Samsung Health and Apple Health bridge apps.
+- An Android app (APK on GitHub Releases) that works with the public instance or a home server and syncs Health Connect data, plus an Apple Health bridge scaffold.
 - Admin-only provider status, runtime diagnostics, and technical status surfaces.
 - Persistent light, dark, OLED dark, and system themes.
 
@@ -37,6 +49,7 @@ Start here, then move into the document that matches the task:
 
 | Document | Use For |
 | --- | --- |
+| [PRIVACY_TERMS_PLAN.md](PRIVACY_TERMS_PLAN.md) | Plan for the privacy policy and terms of use on the public instance, including GDPR health-data requirements and gaps to close. |
 | [BETA_TESTING.md](BETA_TESTING.md) | Invite-only beta tester setup, MVP validation checklist, privacy expectations, backup reminders, and release gates. |
 | [API.md](API.md) | REST endpoint inventory, request behavior, auth requirements, and provider notes. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Frontend/backend structure, data model, encryption boundaries, provider architecture, and privacy defaults. |
@@ -46,38 +59,30 @@ Start here, then move into the document that matches the task:
 | [deploy/k3s/README.md](deploy/k3s/README.md) | k3s/Kubernetes manifest setup, image build/import flow, Traefik ingress, TLS, rollout checks, and backup commands. |
 | [PROGRESS.md](PROGRESS.md) | Current implementation status, completed phases, API/database changes, verification history, and known issues. |
 | [CHANGELOG.md](CHANGELOG.md) | User-facing and engineering change summary. |
-| [PantryPulse_Admin_Status_Role_Cleanup_Plan.md](PantryPulse_Admin_Status_Role_Cleanup_Plan.md) | Admin/status/privacy cleanup plan and future iteration backlog. |
 | [frontend/src/features/README.md](frontend/src/features/README.md) | Frontend feature ownership boundaries and module organization. |
-| [mobile/android-samsung-health-bridge/README.md](mobile/android-samsung-health-bridge/README.md) | Android Samsung Health bridge requirements, build flow, pairing, sync behavior, and local testing notes. |
+| [mobile/android/README.md](mobile/android/README.md) | Android app: install, server choice and home-server trust, Health Connect sync, build, and release signing. |
 | [mobile/ios-apple-health-bridge/README.md](mobile/ios-apple-health-bridge/README.md) | iOS Apple HealthKit bridge requirements, build flow, pairing payload, upload mapping, and privacy notes. |
 
 ## Quick Start With Docker
 
-For an automated host setup and Docker deployment, see [Automated Docker Deployment](DEPLOYMENT.md#automated-docker-deployment).
+Self-hosting on your own computer or Raspberry Pi (amd64 or arm64) needs only Docker:
 
-1. Copy the environment template:
-
-   ```sh
-   cp .env.example .env
-   ```
-
-2. Edit `.env` and replace `JWT_SECRET` with a long random value. Replace `DATA_ENCRYPTION_KEY` with a base64-encoded 32-byte key:
+1. Download `docker-compose.yml` from the [latest release](https://github.com/lazaraus-light/PantryPulse/releases/latest) into an empty folder.
+2. In that folder, run:
 
    ```sh
-   openssl rand -base64 32
+   docker compose up -d
    ```
 
-3. Start the stack:
+3. Open `https://<this-computer's-ip>` from any device on your network and accept the certificate warning once. The certificate is self-signed because the server is local-only.
 
-   ```sh
-   docker compose up --build
-   ```
+No configuration is needed. On first start, an `init` container generates the database password, encryption key, and other secrets into the `pantrypulse_secrets` Docker volume, and creates a self-signed HTTPS certificate. Optional overrides (ports, pinned version, extra certificate hostnames, or your own secrets) go in a `.env` file next to `docker-compose.yml`; see the comments at the top of that file.
 
-4. Open `http://localhost:3000`.
+To build from this checkout instead of pulling release images, run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`. The public instance uses `docker-compose.traefik.yml`; see [DOCKER.md](DOCKER.md).
 
 The first active user becomes an admin. Later registrations are normal users and require an invitation code by default. Registration also requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge, and signed-in users can create invitation codes from Settings > Profile.
 
-Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, planned meals, recipe leftovers, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest.
+**Back up the `pantrypulse_secrets` volume together with the database.** Do not rotate or lose `DATA_ENCRYPTION_KEY` without a migration plan. User profiles, foods, meal logs, planned meals, recipe leftovers, goals, health samples, OCR/AI drafts, household shared content, shopping list payloads, pantry item payloads, and recipe payloads are encrypted with this key at rest. If the database exists but the key is missing, `init` refuses to start rather than generating a new key.
 
 The encryption migration intentionally refuses to run if plaintext rows already exist. For pre-release dev data, recreate the database volume; for real data, write a one-off re-encryption migration before upgrading.
 
@@ -127,8 +132,8 @@ Backend tests can run with local Rust/Cargo and PostgreSQL, or through Docker wh
 
 - `backend/`: Rust Axum API, domain modules, and SQLx migrations.
 - `frontend/`: React/Vite frontend with feature-oriented `components/`, `pages/`, `layouts/`, `contexts/`, `routes/`, `hooks`, `themes`, `utils`, and `features/` folders.
-- `mobile/android-samsung-health-bridge/`: Android bridge app that reads Samsung Health SDK data and uploads selected samples through `/api/health/samples`.
+- `mobile/android/`: Android app (web app plus Health Connect sync) that uploads samples through `/api/health/samples`.
 - `mobile/ios-apple-health-bridge/`: SwiftUI iOS HealthKit bridge app for Apple Health sample upload through `/api/health/samples`.
-- `docker-compose.yml`: self-hostable app stack.
+- `docker-compose.yml`: zero-config self-hosted stack using release images; `docker-compose.build.yml` builds from source; `docker-compose.traefik.yml` is the public Traefik deployment.
 - `.env.example`: runtime configuration template.
 - Root Markdown files: documentation linked in [Documentation](#documentation).

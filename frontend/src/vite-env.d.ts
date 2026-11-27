@@ -2,7 +2,8 @@
 
 import type React from "react";
 
-declare global {
+// React 19 reads intrinsic elements from the `react` module's JSX namespace.
+declare module "react" {
   namespace JSX {
     interface IntrinsicElements {
       "altcha-widget": React.DetailedHTMLProps<

@@ -21,13 +21,18 @@ have() {
   command -v "$1" >/dev/null 2>&1
 }
 
+# Traefik owns ports 80/443 on this host, so publish the frontend only on
+# localhost (used by the health check below).
+export PANTRYPULSE_BIND="${PANTRYPULSE_BIND:-127.0.0.1}"
+export PANTRYPULSE_HTTP_PORT="${PANTRYPULSE_HTTP_PORT:-3000}"
+export PANTRYPULSE_HTTPS_PORT="${PANTRYPULSE_HTTPS_PORT:-3443}"
+
 compose() {
+  local files=(-f "$SOURCE_DIR/docker-compose.yml" -f "$SOURCE_DIR/docker-compose.traefik.yml")
   if docker compose version >/dev/null 2>&1; then
-    docker compose --env-file "$ENV_FILE" -f "$SOURCE_DIR/docker-compose.yml" "$@"
-  elif have docker-compose; then
-    docker-compose --env-file "$ENV_FILE" -f "$SOURCE_DIR/docker-compose.yml" "$@"
+    docker compose --env-file "$ENV_FILE" "${files[@]}" "$@"
   else
-    die "Docker Compose is not available on the target host."
+    die "Docker Compose v2 (docker compose) is not available on the target host."
   fi
 }
 

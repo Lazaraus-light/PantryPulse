@@ -21,7 +21,7 @@ use crate::{
     audit::write_audit_log,
     auth::{
         bearer_token_from_headers, create_token, decode_token, hash_password, revoke_token,
-        verify_password, AuthenticatedUser, EncryptedUserRecord, UserDto, UserPrivateData,
+        verify_password, verify_password_dummy, AuthenticatedUser, EncryptedUserRecord, UserDto, UserPrivateData,
     },
     error::{AppError, ErrorResponse},
     rate_limit::{client_rate_limit_identifier, enforce_rate_limit},
@@ -38,7 +38,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/altcha", get(altcha_challenge))
         .route("/invitations", get(list_invitations).post(create_invitation))
-        .route("/invitations/:invitation_id", delete(revoke_invitation))
+        .route("/invitations/{invitation_id}", delete(revoke_invitation))
         .route("/register", post(register))
         .route("/login", post(login))
         .route("/logout", post(logout))
@@ -92,6 +92,10 @@ pub struct PasswordResetConfirmRequest {
 #[derive(Serialize, ToSchema)]
 pub struct PasswordUpdateResponse {
     pub user: UserDto,
+    /// New session token. Returned after a password change, because the change
+    /// ends every existing session, including the one that made the request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -223,7 +227,7 @@ pub async fn altcha_challenge(
         algorithm: "PBKDF2/SHA-256".to_string(),
         cost: ALTCHA_COST,
         counter: Some(ALTCHA_COUNTER_MIN + (seed % ALTCHA_COUNTER_SPREAD)),
-        expires_at: Some(expires_at.timestamp() as u64),
+        expires_at: Some(expires_at.timestamp()),
         hmac_signature_secret: Some(state.config.altcha_hmac_secret.clone()),
         hmac_key_signature_secret: Some(state.config.altcha_hmac_key_secret.clone()),
         ..Default::default()
@@ -464,14 +468,6 @@ pub async fn register(
         .execute(&mut *tx)
         .await?;
 
-    let existing = sqlx::query("SELECT id FROM users WHERE email_blind_index = $1")
-        .bind(&email_blind_index)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if existing.is_some() {
-        return Err(AppError::conflict("email is already registered"));
-    }
-
     let active_count: i64 =
         sqlx::query("SELECT COUNT(*) AS count FROM users WHERE is_active = true")
             .fetch_one(&mut *tx)
@@ -493,6 +489,16 @@ pub async fn register(
         }
         None => None,
     };
+
+    // Checked only after the invitation, so an invite-only instance doesn't
+    // reveal to strangers which email addresses have accounts.
+    let existing = sqlx::query("SELECT id FROM users WHERE email_blind_index = $1")
+        .bind(&email_blind_index)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if existing.is_some() {
+        return Err(AppError::conflict("email is already registered"));
+    }
 
     let role = if active_count == 0 {
         "admin"
@@ -714,24 +720,21 @@ async fn validate_registration_invitation(
 }
 
 fn generate_invite_token() -> String {
-    let mut bytes = [0u8; 32];
-    bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-    bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    format!("pp_inv_{}", URL_SAFE_NO_PAD.encode(bytes))
+    format!("pp_inv_{}", URL_SAFE_NO_PAD.encode(random_bytes::<32>()))
 }
 
 fn generate_password_reset_token() -> String {
-    let mut bytes = [0u8; 32];
-    bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-    bytes[16..].copy_from_slice(Uuid::new_v4().as_bytes());
-    format!("pp_rst_{}", URL_SAFE_NO_PAD.encode(bytes))
+    format!("pp_rst_{}", URL_SAFE_NO_PAD.encode(random_bytes::<32>()))
 }
 
 pub(crate) fn generate_temporary_password() -> String {
-    let mut bytes = [0u8; 18];
-    bytes[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-    bytes[16..].copy_from_slice(&Uuid::new_v4().as_bytes()[..2]);
-    format!("pp_tmp_{}", URL_SAFE_NO_PAD.encode(bytes))
+    format!("pp_tmp_{}", URL_SAFE_NO_PAD.encode(random_bytes::<18>()))
+}
+
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).expect("operating system RNG is unavailable");
+    bytes
 }
 
 fn password_reset_request_message() -> String {
@@ -807,6 +810,7 @@ pub async fn login(
     {
         Some(user) => user,
         None => {
+            verify_password_dummy(&payload.password);
             write_audit_log(
                 &state.pool,
                 None,
@@ -823,6 +827,7 @@ pub async fn login(
 
     let user = user.decrypt(&state.crypto)?;
     if !user.is_active {
+        verify_password_dummy(&payload.password);
         write_audit_log(
             &state.pool,
             Some(user.id),
@@ -938,6 +943,7 @@ pub async fn change_password(
             must_change_password = false,
             temporary_password_used_at = NULL,
             password_changed_at = now(),
+            sessions_valid_after = now(),
             updated_at = now()
         WHERE id = $2
         RETURNING id, profile_ciphertext, password_hash, role, is_active,
@@ -956,8 +962,11 @@ pub async fn change_password(
     )
     .await?;
 
+    let user: UserDto = updated.decrypt(&state.crypto)?.into();
+    let token = create_token(&user, &state)?;
     Ok(Json(PasswordUpdateResponse {
-        user: updated.decrypt(&state.crypto)?.into(),
+        user,
+        token: Some(token),
     }))
 }
 
@@ -1080,6 +1089,7 @@ pub async fn confirm_password_reset(
             must_change_password = false,
             temporary_password_used_at = NULL,
             password_changed_at = now(),
+            sessions_valid_after = now(),
             updated_at = now()
         WHERE id = $2
           AND is_active = true
@@ -1119,6 +1129,7 @@ pub async fn confirm_password_reset(
 
     Ok(Json(PasswordUpdateResponse {
         user: updated.decrypt(&state.crypto)?.into(),
+        token: None,
     }))
 }
 
@@ -1182,6 +1193,16 @@ pub async fn update_profile(
         validate_profile_measure(payload.body_fat_percent, "body fat percentage", 0.0, 80.0)?;
     let birth_year = validate_birth_year(payload.birth_year)?;
     let sex_for_bmr = validate_sex_for_bmr(payload.sex_for_bmr.as_deref())?;
+    // Body measurements are health data: without consent they can't be added or
+    // changed (unchanged values, such as ones saved before consent existed, pass).
+    let measurements_changed = weight_kg != current.weight_kg
+        || height_cm != current.height_cm
+        || body_fat_percent != current.body_fat_percent
+        || birth_year != current.birth_year
+        || sex_for_bmr != current.sex_for_bmr;
+    if measurements_changed {
+        crate::health_consent::require_health_consent(&state, auth.user.id).await?;
+    }
     let profile_ciphertext = state.crypto.encrypt_json(
         "users.profile.v1",
         &UserPrivateData {
@@ -1329,7 +1350,7 @@ mod tests {
             algorithm: "PBKDF2/SHA-256".to_string(),
             cost: 100,
             counter: Some(100),
-            expires_at: Some(Utc::now().timestamp() as u64 + 600),
+            expires_at: Some(Utc::now().timestamp() + 600),
             hmac_signature_secret: Some(hmac_secret.to_string()),
             hmac_key_signature_secret: Some(hmac_key_secret.to_string()),
             ..Default::default()
@@ -1424,7 +1445,7 @@ mod tests {
             algorithm: "PBKDF2/SHA-256".to_string(),
             cost: 100,
             counter: Some(100),
-            expires_at: Some(expires_at.timestamp() as u64),
+            expires_at: Some(expires_at.timestamp()),
             hmac_signature_secret: Some(state.config.altcha_hmac_secret.clone()),
             hmac_key_signature_secret: Some(state.config.altcha_hmac_key_secret.clone()),
             ..Default::default()

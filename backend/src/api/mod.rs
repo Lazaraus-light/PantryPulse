@@ -55,6 +55,8 @@ use crate::{
         households::create_challenge_checkin,
         account::export_account,
         account::import_account,
+        account::get_health_consent,
+        account::update_health_consent,
         account::delete_account,
         auth::altcha_challenge,
         auth::list_invitations,
@@ -167,6 +169,8 @@ use crate::{
             households::HouseholdChallengeDto,
             households::HouseholdChallengeCheckinDto,
             account::DeleteAccountRequest,
+            crate::health_consent::HealthConsentStatus,
+            crate::health_consent::UpdateHealthConsentRequest,
             account::ImportAccountRequest,
             account::ImportAccountResponse,
             auth::AltchaChallengeResponse,
@@ -304,4 +308,14 @@ pub fn router() -> Router<AppState> {
 
 async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
     Json(ApiDoc::openapi())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn router_builds_without_invalid_route_syntax() {
+        // axum panics while building the router on invalid paths (for example
+        // the pre-0.8 `/:id` parameter syntax), so constructing it is the test.
+        let _router = super::router();
+    }
 }

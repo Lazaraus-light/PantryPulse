@@ -21,8 +21,8 @@ use crate::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_leftovers).post(create_leftover))
-        .route("/:leftover_id", axum::routing::patch(update_leftover).delete(delete_leftover))
-        .route("/:leftover_id/log", axum::routing::post(log_leftover))
+        .route("/{leftover_id}", axum::routing::patch(update_leftover).delete(delete_leftover))
+        .route("/{leftover_id}/log", axum::routing::post(log_leftover))
 }
 
 #[derive(Clone, Debug, Deserialize, ToSchema)]
