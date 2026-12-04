@@ -10,7 +10,7 @@ COPY public ./public
 COPY src ./src
 RUN npm run build
 
-FROM nginx:1.30-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 RUN apk upgrade --no-cache
 ENV NGINX_SERVER_NAME=_
 COPY nginx.conf /etc/nginx/templates/default.conf.template
