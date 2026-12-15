@@ -97,5 +97,12 @@ jobs:
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.build.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.traefik.yml config -q
+      - name: Old .env files keep their port and stay on localhost
+        run: |
+          printf 'LOCAL_FRONTEND_BIND=127.0.0.1\nLOCAL_FRONTEND_PORT=3000\n' > "$RUNNER_TEMP/old.env"
+          ports="$(docker compose --env-file "$RUNNER_TEMP/old.env" -f docker-compose.yml config --format json \
+            | jq -r '[.services.frontend.ports[] | "\(.host_ip):\(.published)"] | join(" ")')"
+          echo "$ports"
+          test "$ports" = "127.0.0.1:3000 127.0.0.1:3443"
       - name: Shellcheck container scripts
         run: shellcheck -s sh backend/docker/*.sh frontend/docker/*.envsh

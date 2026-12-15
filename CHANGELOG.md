@@ -4,6 +4,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Pr
 
 ## Unreleased
 
+- Upgrades: `.env` files from before November 2026 keep working, so an upgraded server stays on the same address and port instead of opening on every network interface. The setup scripts keep Traefik routing for existing servers and never replace the encryption key or password of an existing database. See [Upgrading](DOCKER.md#upgrading).
 - Self-hosting: zero-config `docker compose up -d` with generated secrets, self-signed HTTPS and release images on GHCR; Traefik and build-from-source variants.
 - Android app (`mobile/android`): the web app plus Health Connect sync, home-server certificate pinning, and signed APKs on GitHub Releases.
 - Health samples accept `replace_existing` so running daily totals update in place; daily totals are stamped at local noon.

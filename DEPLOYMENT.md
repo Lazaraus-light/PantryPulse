@@ -105,7 +105,8 @@ Review `.env.production` before starting:
 - Confirm `DATA_ENCRYPTION_KEY` is a base64-encoded 32-byte key.
 - Confirm the PostgreSQL password is not the default.
 - Confirm `NGINX_SERVER_NAME` and `TRAEFIK_HOST` are `pantrypulse.gramzon.no`.
-- Keep `LOCAL_FRONTEND_BIND=127.0.0.1` and `LOCAL_FRONTEND_PORT=3000` for local-only host access.
+- Keep `PANTRYPULSE_BIND=127.0.0.1`, `PANTRYPULSE_HTTP_PORT=3000` and `PANTRYPULSE_HTTPS_PORT=3443` for local-only host access. The older names `LOCAL_FRONTEND_BIND` and `LOCAL_FRONTEND_PORT` still work.
+- Confirm `COMPOSE_FILE` names the variant you want. The helper sets it to the Traefik variant when you pass `--host`, and otherwise to the build-from-source variant.
 - Set `TRAEFIK_CERTRESOLVER=letsencrypt` unless your Traefik instance uses a different resolver name.
 - Keep `ALLOW_PUBLIC_REGISTRATION=false` and `REGISTRATION_MODE=first_user_then_invite` for invite-only beta.
 - Set `CORS_ALLOWED_ORIGINS` only when a separate browser origin must call the API directly. Same-origin Traefik deployments can leave it empty.
@@ -202,7 +203,7 @@ Stop the stack:
 docker compose down
 ```
 
-The frontend listens on HTTP port `80` inside the container and is bound to `127.0.0.1:3000` for local testing. In Docker Compose, the backend listens on the internal service port `8080` and is not bound to a host port. Production Traefik routes `https://$TRAEFIK_HOST/api` directly to the backend and all other `https://$TRAEFIK_HOST` traffic to the frontend over the external Docker network named `traefik`.
+The frontend listens on HTTP port `80` inside the container and is published on `PANTRYPULSE_BIND` and `PANTRYPULSE_HTTP_PORT`; the setup scripts use `127.0.0.1:3000`. In Docker Compose, the backend listens on the internal service port `8080` and is not bound to a host port. Production Traefik routes `https://$TRAEFIK_HOST/api` directly to the backend and all other `https://$TRAEFIK_HOST` traffic to the frontend over the external Docker network named `traefik`.
 
 ## k3s Deployment
 

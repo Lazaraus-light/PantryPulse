@@ -159,10 +159,14 @@ services:
     environment:
       NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:-_}
       PANTRYPULSE_TLS: ${PANTRYPULSE_TLS:-auto}
-      PANTRYPULSE_HTTPS_PORT: ${PANTRYPULSE_HTTPS_PORT:-443}
+      PANTRYPULSE_HTTPS_PORT: ${PANTRYPULSE_HTTPS_PORT:-${LOCAL_FRONTEND_PORT:+3}443}
+    # LOCAL_FRONTEND_BIND and LOCAL_FRONTEND_PORT are the names used in .env
+    # files from before November 2026. They still work, so upgrading never
+    # moves or exposes an existing server. With them, HTTPS defaults to 3443
+    # (":+3" puts a 3 in front of 443) because a proxy may already use 443.
     ports:
-      - "${PANTRYPULSE_BIND:-0.0.0.0}:${PANTRYPULSE_HTTP_PORT:-80}:80"
-      - "${PANTRYPULSE_BIND:-0.0.0.0}:${PANTRYPULSE_HTTPS_PORT:-443}:443"
+      - "${PANTRYPULSE_BIND:-${LOCAL_FRONTEND_BIND:-0.0.0.0}}:${PANTRYPULSE_HTTP_PORT:-${LOCAL_FRONTEND_PORT:-80}}:80"
+      - "${PANTRYPULSE_BIND:-${LOCAL_FRONTEND_BIND:-0.0.0.0}}:${PANTRYPULSE_HTTPS_PORT:-${LOCAL_FRONTEND_PORT:+3}443}:443"
     volumes:
       - pantrypulse_tls:/etc/pantrypulse/tls:ro
     networks:

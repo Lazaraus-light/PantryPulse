@@ -357,10 +357,31 @@ set_env_value() {
   mv "$tmp" "$file"
 }
 
+get_env_value() {
+  sed -n "s/^$2=//p" "$1" | head -n 1
+}
+
+# Writes COMPOSE_FILE to .env, so later plain `docker compose` commands use the
+# same variant. Older .env files have no COMPOSE_FILE: back then Traefik support
+# was part of docker-compose.yml, so those installs keep the Traefik variant.
+select_compose_files() {
+  local env_file="$1" variant="$2"
+  if [[ -n "$(get_env_value "$env_file" COMPOSE_FILE)" ]]; then
+    return 0
+  fi
+  log "Using docker-compose.yml with docker-compose.$variant.yml (saved as COMPOSE_FILE in .env)."
+  set_env_value "$env_file" COMPOSE_FILE "docker-compose.yml:docker-compose.$variant.yml"
+}
+
 prepare_env() {
   local env_file="$PROJECT_DIR/.env"
   if [[ -f "$env_file" ]]; then
     log "Using existing .env. Existing secrets were not changed."
+    if [[ -n "$(get_env_value "$env_file" LOCAL_FRONTEND_PORT)" ]]; then
+      select_compose_files "$env_file" traefik
+    else
+      select_compose_files "$env_file" build
+    fi
     return 0
   fi
 
@@ -374,8 +395,10 @@ prepare_env() {
   altcha_secret="$(random_hex 32)"
   altcha_key="$(random_hex 32)"
   public_host="$HOST_NAME"
+  local variant=traefik
   if [[ -z "$public_host" || "$public_host" == "_" ]]; then
     public_host="pantrypulse.gramzon.no"
+    variant=build
   fi
 
   set_env_value "$env_file" APP_MODE production
@@ -387,11 +410,13 @@ prepare_env() {
   set_env_value "$env_file" ALTCHA_HMAC_KEY_SECRET "$altcha_key"
   set_env_value "$env_file" ALLOW_PUBLIC_REGISTRATION false
   set_env_value "$env_file" REGISTRATION_MODE first_user_then_invite
-  set_env_value "$env_file" LOCAL_FRONTEND_BIND 127.0.0.1
-  set_env_value "$env_file" LOCAL_FRONTEND_PORT 3000
+  set_env_value "$env_file" PANTRYPULSE_BIND 127.0.0.1
+  set_env_value "$env_file" PANTRYPULSE_HTTP_PORT 3000
+  set_env_value "$env_file" PANTRYPULSE_HTTPS_PORT 3443
   set_env_value "$env_file" NGINX_SERVER_NAME "$public_host"
   set_env_value "$env_file" TRAEFIK_HOST "$public_host"
   set_env_value "$env_file" TRAEFIK_CERTRESOLVER letsencrypt
+  select_compose_files "$env_file" "$variant"
 
   warn "Back up $env_file and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
 }
@@ -404,22 +429,31 @@ deploy_stack() {
   compose ps
 }
 
+# The address the frontend is published on, whichever variable set it.
+local_url() {
+  local port
+  port="$(compose port frontend 80 2>/dev/null | head -n 1 | sed 's/.*://')"
+  printf 'http://127.0.0.1:%s' "${port:-3000}"
+}
+
 check_health() {
   if ! have curl; then
     warn "curl is unavailable; skipping HTTP health checks."
     return 0
   fi
 
-  log "Checking backend API proxy and frontend health."
+  local url
+  url="$(local_url)"
+  log "Checking backend API proxy and frontend health at $url."
   for _ in $(seq 1 30); do
-    if curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null 2>&1; then
+    if curl -fsS "$url/api/health/live" >/dev/null 2>&1; then
       break
     fi
     sleep 2
   done
 
-  curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null || warn "Backend API proxy health check failed."
-  curl -fsS http://127.0.0.1:3000/ >/dev/null || warn "Frontend HTTP check failed."
+  curl -fsS "$url/api/health/live" >/dev/null || warn "Backend API proxy health check failed."
+  curl -fsS "$url/" >/dev/null || warn "Frontend HTTP check failed."
 }
 
 main() {
@@ -434,8 +468,8 @@ main() {
   check_health
 
   log "PantryPulse deploy finished."
-  printf 'Frontend: http://localhost:3000\n'
-  printf 'API:      http://localhost:3000/api\n'
+  printf 'Frontend: %s\n' "$(local_url)"
+  printf 'API:      %s/api\n' "$(local_url)"
 }
 
 main "$@"
