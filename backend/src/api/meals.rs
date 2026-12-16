@@ -14,6 +14,7 @@ use crate::{
         pantry::{consume_pantry_for_user, PantryNeed},
     },
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     state::AppState,
 };
@@ -414,7 +415,7 @@ pub async fn create_meal_log_for_user(
         fat_g: entry.fat_g,
         fiber_g: entry.fiber_g,
     };
-    let entry_ciphertext = state.crypto.encrypt_json("meal_logs.entry.v1", &private)?;
+    let entry_ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "meal_logs.entry.v1", &private)?;
 
     sqlx::query_as::<_, EncryptedMealLogRecord>(
         r#"
@@ -458,7 +459,7 @@ async fn replace_meal_log_for_user(
         fat_g: entry.fat_g,
         fiber_g: entry.fiber_g,
     };
-    let entry_ciphertext = state.crypto.encrypt_json("meal_logs.entry.v1", &private)?;
+    let entry_ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "meal_logs.entry.v1", &private)?;
 
     sqlx::query_as::<_, EncryptedMealLogRecord>(
         r#"

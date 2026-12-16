@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     api::foods::{create_food_for_user, CreateFoodRequest, FoodDto},
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     rate_limit::enforce_rate_limit,
     state::AppState,
@@ -245,7 +246,7 @@ async fn insert_draft(
 ) -> Result<FoodEntryDraftDto, AppError> {
     let draft_ciphertext = state
         .crypto
-        .encrypt_json("food_entry_drafts.v1", private)?;
+        .encrypt_json(KeyScope::User(user_id), "food_entry_drafts.v1", private)?;
 
     sqlx::query_as::<_, EncryptedDraftRecord>(
         r#"

@@ -9,6 +9,13 @@ set -eu
 
 SECRETS_FILE="${PANTRYPULSE_SECRETS_DIR:-/secrets}/pantrypulse.env"
 
+# The public placeholder key counts as not set when pantrypulse-init has
+# generated a real one.
+if [ "${DATA_ENCRYPTION_KEY:-}" = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" ] \
+  && grep -qs '^DATA_ENCRYPTION_KEY=' "$SECRETS_FILE"; then
+  unset DATA_ENCRYPTION_KEY
+fi
+
 if [ -f "$SECRETS_FILE" ]; then
   # Split on the first '=' only; base64 values end in '=' padding, which
   # `IFS='=' read` would silently strip.

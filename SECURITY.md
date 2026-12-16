@@ -9,8 +9,8 @@ Report security problems privately through [GitHub's private vulnerability repor
 ## Current Security Model
 
 - User-owned records are encrypted in application code before being written to PostgreSQL.
-- Encryption uses XChaCha20-Poly1305 authenticated encryption with a base64-encoded 32-byte `DATA_ENCRYPTION_KEY`.
-- Email and barcode lookups use HMAC blind indexes, so plaintext values are not stored for lookup.
+- Every user and every household has its own random 256-bit key. Payloads are encrypted with XChaCha20-Poly1305. See [Keys](#keys).
+- Email and barcode lookups use HMAC blind indexes with a separate key, so plaintext values are not stored for lookup.
 - Passwords are hashed with Argon2.
 - JWTs are signed with `JWT_SECRET`, include a per-token `jti`, default to a 24-hour lifetime, and can be revoked through `POST /api/auth/logout`.
 - Registration requires a short-lived, single-use, self-hosted ALTCHA proof-of-work challenge.
@@ -45,11 +45,31 @@ Report security problems privately through [GitHub's private vulnerability repor
 - Set `CORS_ALLOWED_ORIGINS` only for trusted browser origins that need direct cross-origin API access.
 - Tune `AUTH_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_REGISTER_RATE_LIMIT_ATTEMPTS`, `AUTH_LOGIN_RATE_LIMIT_ATTEMPTS`, `AUTH_ALTCHA_RATE_LIMIT_ATTEMPTS`, `AUTH_INVITATION_RATE_LIMIT_ATTEMPTS`, `BARCODE_LOOKUP_RATE_LIMIT_ATTEMPTS`, `OCR_DRAFT_RATE_LIMIT_ATTEMPTS`, `AI_DRAFT_RATE_LIMIT_ATTEMPTS`, `EXTERNAL_RECIPE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SAMPLE_RATE_LIMIT_ATTEMPTS`, `HEALTH_SYNC_RATE_LIMIT_ATTEMPTS`, `ACCOUNT_EXPORT_RATE_LIMIT_ATTEMPTS`, and `ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS` for the deployment's expected traffic.
 
+## Keys
+
+| Key | Protects | Stored |
+| --- | --- | --- |
+| `DATA_ENCRYPTION_KEY` (root key) | The keys below | Outside the database: the `pantrypulse_secrets` volume, `.env`, or a Kubernetes secret |
+| User key | The user's own records | `data_keys`, wrapped |
+| Household key | Records shared with that household | `data_keys`, wrapped |
+| Instance key | Foods shared with everyone on the server, invitations | `data_keys`, wrapped |
+| Index key | Blind indexes for emails, barcodes, tokens and rate-limit buckets | `data_keys`, wrapped |
+
+**Wrapping.** A stored key is encrypted with XChaCha20-Poly1305 under a key derived (HKDF-SHA256) from an ML-KEM-1024 shared secret, an X25519 shared secret and a secret derived from the root key. The wrapped key is bound to its id and owner, so it can't be moved to another user. The private ML-KEM and X25519 keys are derived from the root key, so there is one secret to back up.
+
+**Quantum computers.** Known quantum attacks don't break 256-bit symmetric encryption such as XChaCha20-Poly1305 with a random key, and that alone protects the data at rest. ML-KEM-1024 (FIPS 203) is an additional layer in the key wrapping, not what the protection depends on. It uses the RustCrypto `ml-kem` crate, which has not had an independent audit; a flaw in it would not weaken the other two inputs.
+
+**Payloads.** A payload is stored as `PPENC2`, the key id, a 24-byte nonce and the ciphertext. The key id and the type of record are authenticated. Data from older versions (`PPENC1`, encrypted directly with the root key) is re-encrypted at the first start of the new version. A root key that encrypted such data is kept, wrapped, as a `legacy` key, so phone-sync tokens from before the upgrade keep working until they expire.
+
+**Deletion.** Deleting an account deletes the user's key with it, and the key of any household left without members. Database backups made earlier still contain the wrapped key.
+
+**Limits.** The server reads the data to do its work. Someone who has both the database and the root key, or who controls the running server, can read everything. Keep database backups and the root key in different places.
+
 ## Encrypted At Rest
 
 The backend encrypts these payloads before storage:
 
-- User email, display name, weight, height, and body fat percentage
+- User email, display name, weight, height, body fat percentage, birth year, and sex used for BMR
 - Food names, barcodes, serving data, and nutrition values
 - Meal log names, macro snapshots, serving multipliers, meal type, and exact logged timestamps
 - Goal targets and goal type
@@ -64,7 +84,7 @@ The backend encrypts these payloads before storage:
 - Planned meal details, including meal type, title snapshots, serving amounts, notes, and macro snapshots
 - Recipe leftover details, including leftover titles, remaining servings, notes, and macro snapshots
 
-Some operational metadata remains queryable in plaintext, including user IDs, roles, active status, visibility flags, provider IDs, created timestamps, draft status/source, household IDs, challenge metrics, shopping list status, item checked state, pantry item status, pantry expiration date buckets, recipe status, meal date buckets, planned meal date/status and linked food/recipe IDs, recipe leftover storage/status/expiration buckets and linked recipe IDs, health sample date buckets, and household shared date buckets. PostgreSQL volume or disk encryption is still recommended for defense in depth.
+Some operational metadata remains queryable in plaintext, including user IDs, roles, active status, visibility flags, provider IDs, created timestamps, draft status/source, household IDs, challenge metrics, shopping list status, item checked state, pantry item status, pantry expiration date buckets, recipe status, meal date buckets, planned meal date/status and linked food/recipe IDs, recipe leftover storage/status/expiration buckets and linked recipe IDs, health sample date buckets, household shared date buckets, and which user, household and root-key fingerprint each wrapped key belongs to. PostgreSQL volume or disk encryption is still recommended for defense in depth.
 
 ## Privacy Guardrails
 

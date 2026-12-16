@@ -32,8 +32,8 @@ The privacy policy and terms apply **only to the public instance at `pantrypulse
 
 | Topic | What PantryPulse does today | Source |
 | --- | --- | --- |
-| Account data | Email, display name, Argon2id password hash. Email and profile are encrypted at rest; the email is also stored as an HMAC blind index for login lookup. | `auth.rs`, `crypto.rs` |
-| Health and diet data | Profile metrics, food logs, meal plans, goals, pantry, shopping lists, recipes, leftovers, household content and health samples, all encrypted at rest (XChaCha20-Poly1305). Dates, IDs and status fields stay plaintext for queries. | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Account data | Email, display name, Argon2id password hash. Email and profile are encrypted at rest; the email is also stored as an HMAC blind index for login lookup. | `auth.rs`, `crypto.rs`, `data_keys.rs` |
+| Health and diet data | Profile metrics, food logs, meal plans, goals, pantry, shopping lists, recipes, leftovers, household content and health samples, all encrypted at rest (XChaCha20-Poly1305, one key per user and household). Dates, IDs and status fields stay plaintext for queries. | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Health Connect | Steps, active calories, exercise minutes, sleep, weight and body fat, only after the user turns on sync and grants each permission. Sent only to the server the user chose. | `mobile/android` |
 | OCR and barcodes | OCR runs in the browser; only extracted text reaches the server. Barcode lookups go from the **server** to Open Food Facts, so Open Food Facts sees the server, not the user. | `features/ocr`, `api/foods.rs` |
 | Recipe search | Search terms go from the server to TheMealDB. | `api/recipes.rs` |

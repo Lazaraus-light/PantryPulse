@@ -10,6 +10,11 @@
 # Existing values are never replaced. If the database already exists but its
 # encryption key or password is missing, the script stops instead of
 # generating new ones, because new values would make existing data unreadable.
+#
+# The one exception is the public placeholder key that versions before
+# 19 June 2026 used when none was set. It protects nothing, so a new key is
+# generated and the placeholder is kept as DATA_ENCRYPTION_KEY_PREVIOUS. The
+# backend checks that it fits the data, then moves the data to the new key.
 set -eu
 
 SECRETS_DIR="${PANTRYPULSE_SECRETS_DIR:-/secrets}"
@@ -17,6 +22,8 @@ SECRETS_FILE="$SECRETS_DIR/pantrypulse.env"
 TLS_DIR="${PANTRYPULSE_TLS_DIR:-/tls}"
 PGDATA_CHECK="${PANTRYPULSE_PGDATA_CHECK:-/pgdata}"
 TLS_DAYS="${PANTRYPULSE_TLS_DAYS:-3650}"
+PLACEHOLDER_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+BUILT_IN_PASSWORD="pantrypulse"
 
 log() {
   printf 'pantrypulse-init: %s\n' "$*"
@@ -36,6 +43,63 @@ stored_value() {
   sed -n "s/^$1=//p" "$SECRETS_FILE" | head -n 1
 }
 
+store_value() {
+  printf '%s=%s\n' "$1" "$2" >> "$SECRETS_FILE"
+}
+
+hex() {
+  od -An -v -tx1 | tr -d ' \n'
+}
+
+# Whether a database role uses the password early versions had built in.
+# Compares it with the SCRAM verifiers in the pg_authid table file.
+database_uses_built_in_password() {
+  verifiers="$(grep -aoE 'SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/]+=*\$[A-Za-z0-9+/]{43}=' \
+    "$PGDATA_CHECK/global/1260" 2>/dev/null || true)"
+  for verifier in $verifiers; do
+    rest="${verifier#*\$}"
+    iterations="${rest%%:*}"
+    rest="${rest#*:}"
+    salt="$(printf '%s' "${rest%%\$*}" | openssl base64 -d -A | hex)"
+    salted="$(openssl kdf -binary -keylen 32 -kdfopt digest:SHA256 \
+      -kdfopt "pass:$BUILT_IN_PASSWORD" -kdfopt "hexsalt:$salt" \
+      -kdfopt "iter:$iterations" PBKDF2 | hex)"
+    stored="$(printf 'Client Key' | openssl dgst -sha256 -mac HMAC -macopt "hexkey:$salted" -binary \
+      | openssl dgst -sha256 -binary | openssl base64 -A)"
+    if [ "$stored" = "${rest#*\$}" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Gives servers that use the placeholder key a key of their own.
+replace_placeholder_key() {
+  if [ -n "$(stored_value DATA_ENCRYPTION_KEY)" ]; then
+    return 0
+  fi
+  case "${DATA_ENCRYPTION_KEY:-}" in
+    "$PLACEHOLDER_KEY") ;;
+    '')
+      # No key anywhere. Only a server from before 19 June 2026 that never had
+      # a .env file also has the built-in database password.
+      if ! database_exists || ! database_uses_built_in_password; then
+        return 0
+      fi
+      if [ -z "${POSTGRES_PASSWORD:-}" ] && [ -z "$(stored_value POSTGRES_PASSWORD)" ]; then
+        store_value POSTGRES_PASSWORD "$BUILT_IN_PASSWORD"
+      fi
+      ;;
+    *) return 0 ;;
+  esac
+  if database_exists; then
+    store_value DATA_ENCRYPTION_KEY_PREVIOUS "$PLACEHOLDER_KEY"
+    log "this server used the public placeholder DATA_ENCRYPTION_KEY; the backend moves its data to the new key"
+  fi
+  store_value DATA_ENCRYPTION_KEY "$(gen_key32)"
+  log "generated DATA_ENCRYPTION_KEY"
+}
+
 # ensure_secret NAME GENERATOR STATEFUL
 ensure_secret() {
   name="$1"
@@ -49,11 +113,11 @@ ensure_secret() {
     return 0
   fi
   if [ "$stateful" = "stateful" ] && database_exists; then
-    die "$name is missing but a database already exists. Restore the pantrypulse secrets volume from your backup, or provide $name in .env. Refusing to generate a new value because existing data would become unreadable. If this server was set up before 19 June 2026 without a .env file, it used built-in values: see 'Upgrading' in DOCKER.md."
+    die "$name is missing but a database already exists. Restore the pantrypulse secrets volume from your backup, or provide $name in .env. Refusing to generate a new value because existing data would become unreadable."
   fi
 
   value="$($generator)"
-  printf '%s=%s\n' "$name" "$value" >> "$SECRETS_FILE"
+  store_value "$name" "$value"
   log "generated $name"
 }
 
@@ -131,6 +195,7 @@ APP_GID="${PANTRYPULSE_APP_GID:-10001}"
 install -d -m 700 "$SECRETS_DIR"
 touch "$SECRETS_FILE"
 
+replace_placeholder_key
 ensure_secret DATA_ENCRYPTION_KEY gen_key32 stateful
 ensure_secret POSTGRES_PASSWORD gen_hex24 stateful
 ensure_secret JWT_SECRET gen_hex32 stateless

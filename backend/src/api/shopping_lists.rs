@@ -14,6 +14,7 @@ use crate::{
         pantry::{create_pantry_item_for_user, CreatePantryItemRequest},
     },
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     state::AppState,
 };
@@ -155,6 +156,12 @@ struct ShoppingListAccessRecord {
     visibility: String,
 }
 
+impl ShoppingListAccessRecord {
+    fn key_scope(&self) -> KeyScope {
+        KeyScope::shared(self.user_id, &self.visibility, self.household_id)
+    }
+}
+
 impl ShoppingListRecord {
     async fn decrypt_with_items(self, state: &AppState) -> Result<ShoppingListDto, AppError> {
         let private: ShoppingListPrivateData = state
@@ -277,7 +284,7 @@ pub async fn create_shopping_list_for_user(
     let private = ShoppingListPrivateData { name };
     let list_ciphertext = state
         .crypto
-        .encrypt_json("shopping_lists.list.v1", &private)?;
+        .encrypt_json(KeyScope::shared(user_id, &visibility, household_id), "shopping_lists.list.v1", &private)?;
 
     let row = sqlx::query_as::<_, ShoppingListRecord>(
         r#"
@@ -358,10 +365,12 @@ pub async fn update_shopping_list(
     )
     .await?;
     let private = ShoppingListPrivateData { name };
+    let key_scope = KeyScope::shared(access.user_id, &visibility, household_id);
     let list_ciphertext = state
         .crypto
-        .encrypt_json("shopping_lists.list.v1", &private)?;
+        .encrypt_json(key_scope, "shopping_lists.list.v1", &private)?;
 
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         r#"
         UPDATE shopping_lists
@@ -378,8 +387,25 @@ pub async fn update_shopping_list(
     .bind(status)
     .bind(list_ciphertext)
     .bind(list_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    if key_scope != access.key_scope() {
+        // The items are protected with the same key as their list.
+        let items: Vec<(Uuid, Vec<u8>)> = sqlx::query_as(
+            "SELECT id, item_ciphertext FROM shopping_list_items WHERE shopping_list_id = $1 FOR UPDATE",
+        )
+        .bind(list_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        for (item_id, item_ciphertext) in items {
+            sqlx::query("UPDATE shopping_list_items SET item_ciphertext = $2 WHERE id = $1")
+                .bind(item_id)
+                .bind(state.crypto.reencrypt(key_scope, "shopping_lists.item.v1", &item_ciphertext)?)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
 
     Ok(Json(fetch_list(&state, list_id).await?))
 }
@@ -431,12 +457,13 @@ pub async fn add_shopping_list_item_for_user(
     list_id: Uuid,
     payload: CreateShoppingListItemRequest,
 ) -> Result<ShoppingListDto, AppError> {
-    ensure_list_access(state, user_id, list_id).await?;
+    let access = ensure_list_access(state, user_id, list_id).await?;
     if let Some(food_id) = payload.food_id {
         accessible_food(state, user_id, food_id).await?;
     }
     let item_ciphertext = item_ciphertext(
         state,
+        &access,
         ShoppingListItemPrivateData {
             name: clean_required(&payload.name, "item name")?,
             quantity: valid_quantity(payload.quantity)?,
@@ -490,13 +517,14 @@ pub async fn update_shopping_list_item(
     Path((list_id, item_id)): Path<(Uuid, Uuid)>,
     Json(payload): Json<UpdateShoppingListItemRequest>,
 ) -> Result<Json<ShoppingListDto>, AppError> {
-    ensure_list_access(&state, auth.user.id, list_id).await?;
+    let access = ensure_list_access(&state, auth.user.id, list_id).await?;
     let current = fetch_item(&state, list_id, item_id).await?;
     if let Some(food_id) = current.food_id {
         accessible_food(&state, auth.user.id, food_id).await?;
     }
     let item_ciphertext = item_ciphertext(
         &state,
+        &access,
         ShoppingListItemPrivateData {
             name: payload
                 .name
@@ -783,11 +811,12 @@ async fn touch_list(state: &AppState, list_id: Uuid) -> Result<(), AppError> {
 
 fn item_ciphertext(
     state: &AppState,
+    list: &ShoppingListAccessRecord,
     private: ShoppingListItemPrivateData,
 ) -> Result<Vec<u8>, AppError> {
     Ok(state
         .crypto
-        .encrypt_json("shopping_lists.item.v1", &private)?)
+        .encrypt_json(list.key_scope(), "shopping_lists.item.v1", &private)?)
 }
 
 fn clean_required(value: &str, label: &str) -> Result<String, AppError> {

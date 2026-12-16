@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Serialize;
 
-use crate::crypto::CryptoError;
+use crate::{crypto::CryptoError, data_keys::KeyError};
 
 #[derive(Debug)]
 pub struct AppError {
@@ -98,5 +98,18 @@ impl From<CryptoError> for AppError {
     fn from(error: CryptoError) -> Self {
         tracing::error!(?error, "encryption operation failed");
         Self::internal("encrypted data operation failed")
+    }
+}
+
+impl From<KeyError> for AppError {
+    fn from(error: KeyError) -> Self {
+        match error {
+            KeyError::Database(error) => error.into(),
+            KeyError::Crypto(error) => error.into(),
+            error => {
+                tracing::error!(%error, "data key operation failed");
+                Self::internal("encrypted data operation failed")
+            }
+        }
     }
 }

@@ -217,6 +217,9 @@ metadata:
   namespace: pantrypulse
 spec:
   replicas: 1
+  # The old version must stop before the new one upgrades the stored data.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: pantrypulse
@@ -262,6 +265,13 @@ spec:
                 secretKeyRef:
                   name: pantrypulse-secrets
                   key: DATA_ENCRYPTION_KEY
+            # Only when replacing DATA_ENCRYPTION_KEY: the old key.
+            - name: DATA_ENCRYPTION_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: pantrypulse-secrets
+                  key: DATA_ENCRYPTION_KEY_PREVIOUS
+                  optional: true
             - name: ALTCHA_HMAC_SECRET
               valueFrom:
                 secretKeyRef:
@@ -275,6 +285,13 @@ spec:
           envFrom:
             - configMapRef:
                 name: pantrypulse-config
+          # Upgrading a large database happens before the server answers.
+          startupProbe:
+            httpGet:
+              path: /api/health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 360
           readinessProbe:
             httpGet:
               path: /api/health/ready

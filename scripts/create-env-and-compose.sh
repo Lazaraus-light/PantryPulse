@@ -299,7 +299,7 @@ create_or_populate_env() {
   fi
   if needs_placeholder_update DATA_ENCRYPTION_KEY "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; then
     if [[ "$keep_database_secrets" == true ]]; then
-      warn "The existing database uses the placeholder encryption key, so it was kept. Its data is not protected; see 'Upgrading' in DOCKER.md."
+      warn "The existing database uses the placeholder encryption key. A key is generated at startup and stored in the pantrypulse_secrets volume; see 'Upgrading' in DOCKER.md."
     else
       set_env_value DATA_ENCRYPTION_KEY "$(random_base64 32)"
     fi

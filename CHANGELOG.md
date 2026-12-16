@@ -4,6 +4,8 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Pr
 
 ## Unreleased
 
+- Encryption at rest: every user and household has its own key, wrapped with a hybrid of ML-KEM-1024 and X25519. Existing servers are upgraded automatically at the first start, with no new configuration. Older versions can't read the data afterwards, so **make a backup before you upgrade**. `DATA_ENCRYPTION_KEY` can now be [replaced](DOCKER.md#replacing-the-encryption-key), and servers that used the public placeholder key get their own. See [Keys](SECURITY.md#keys).
+- Deleting the last member's account of a household also deletes the foods shared with that household.
 - Upgrades: `.env` files from before November 2026 keep working, so an upgraded server stays on the same address and port instead of opening on every network interface. The setup scripts keep Traefik routing for existing servers and never replace the encryption key or password of an existing database. See [Upgrading](DOCKER.md#upgrading).
 - Self-hosting: zero-config `docker compose up -d` with generated secrets, self-signed HTTPS and release images on GHCR; Traefik and build-from-source variants.
 - Android app (`mobile/android`): the web app plus Health Connect sync, home-server certificate pinning, and signed APKs on GitHub Releases.
