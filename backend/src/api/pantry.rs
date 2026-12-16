@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     api::foods::accessible_food,
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     state::AppState,
 };
@@ -126,6 +127,7 @@ struct PantryItemPrivateData {
 #[derive(Clone, sqlx::FromRow)]
 struct PantryItemRecord {
     id: Uuid,
+    user_id: Uuid,
     household_id: Option<Uuid>,
     food_id: Option<Uuid>,
     visibility: String,
@@ -170,6 +172,10 @@ struct PantryItemAccessRecord {
 }
 
 impl PantryItemRecord {
+    fn key_scope(&self) -> KeyScope {
+        KeyScope::shared(self.user_id, &self.visibility, self.household_id)
+    }
+
     fn decrypt_private(&self, state: &AppState) -> Result<PantryItemPrivateData, AppError> {
         Ok(state
             .crypto
@@ -267,7 +273,7 @@ pub async fn accessible_pantry_items_for_user(
     let rows = sqlx::query_as::<_, PantryItemRecord>(
         r#"
         SELECT
-          id, household_id, food_id, visibility, status, expires_on,
+          id, user_id, household_id, food_id, visibility, status, expires_on,
           item_ciphertext, created_at, updated_at
         FROM pantry_items
         WHERE user_id = $1
@@ -599,7 +605,7 @@ pub async fn create_pantry_item_for_user(
     };
     let item_ciphertext = state
         .crypto
-        .encrypt_json("pantry_items.item.v1", &private)?;
+        .encrypt_json(KeyScope::shared(user_id, &visibility, household_id), "pantry_items.item.v1", &private)?;
 
     sqlx::query_as::<_, PantryItemRecord>(
         r#"
@@ -608,7 +614,7 @@ pub async fn create_pantry_item_for_user(
         )
         VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
         RETURNING
-          id, household_id, food_id, visibility, status, expires_on,
+          id, user_id, household_id, food_id, visibility, status, expires_on,
           item_ciphertext, created_at, updated_at
         "#,
     )
@@ -654,7 +660,7 @@ pub async fn update_pantry_item(
     Path(item_id): Path<Uuid>,
     Json(payload): Json<UpdatePantryItemRequest>,
 ) -> Result<Json<PantryItemDto>, AppError> {
-    ensure_item_access(&state, auth.user.id, item_id).await?;
+    let access = ensure_item_access(&state, auth.user.id, item_id).await?;
     if let Some(food_id) = payload.food_id {
         accessible_food(&state, auth.user.id, food_id).await?;
     }
@@ -707,7 +713,7 @@ pub async fn update_pantry_item(
     };
     let item_ciphertext = state
         .crypto
-        .encrypt_json("pantry_items.item.v1", &private)?;
+        .encrypt_json(KeyScope::shared(access.user_id, &visibility, household_id), "pantry_items.item.v1", &private)?;
 
     sqlx::query(
         r#"
@@ -760,7 +766,7 @@ async fn fetch_item(state: &AppState, item_id: Uuid) -> Result<PantryItemDto, Ap
     sqlx::query_as::<_, PantryItemRecord>(
         r#"
         SELECT
-          id, household_id, food_id, visibility, status, expires_on,
+          id, user_id, household_id, food_id, visibility, status, expires_on,
           item_ciphertext, created_at, updated_at
         FROM pantry_items
         WHERE id = $1
@@ -780,7 +786,7 @@ async fn accessible_pantry_item_records_for_user(
     sqlx::query_as::<_, PantryItemRecord>(
         r#"
         SELECT
-          id, household_id, food_id, visibility, status, expires_on,
+          id, user_id, household_id, food_id, visibility, status, expires_on,
           item_ciphertext, created_at, updated_at
         FROM pantry_items
         WHERE status = 'active'
@@ -809,7 +815,7 @@ async fn update_pantry_private(
 ) -> Result<(), AppError> {
     let item_ciphertext = state
         .crypto
-        .encrypt_json("pantry_items.item.v1", private)?;
+        .encrypt_json(record.key_scope(), "pantry_items.item.v1", private)?;
     sqlx::query(
         r#"
         UPDATE pantry_items

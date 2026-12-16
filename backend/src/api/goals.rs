@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     state::AppState,
 };
@@ -150,7 +151,7 @@ pub async fn upsert_current_goal(
         activity_level,
         goal_pace_kg_per_week: payload.goal_pace_kg_per_week.unwrap_or(0.0),
     };
-    let goal_ciphertext = state.crypto.encrypt_json("goals.current.v1", &private)?;
+    let goal_ciphertext = state.crypto.encrypt_json(KeyScope::User(auth.user.id), "goals.current.v1", &private)?;
 
     let goal = sqlx::query_as::<_, EncryptedGoalRecord>(
         r#"
@@ -188,7 +189,7 @@ pub(crate) async fn ensure_goal(state: &AppState, user_id: Uuid) -> Result<GoalD
     }
 
     let private = GoalPrivateData::default();
-    let goal_ciphertext = state.crypto.encrypt_json("goals.current.v1", &private)?;
+    let goal_ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "goals.current.v1", &private)?;
 
     sqlx::query_as::<_, EncryptedGoalRecord>(
         r#"

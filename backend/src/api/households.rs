@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
+    crypto::KeyScope,
+    data_keys::create_key,
     error::{AppError, ErrorResponse},
     state::AppState,
 };
@@ -451,10 +453,12 @@ pub async fn create_household(
     let private = HouseholdPrivateData {
         name: name.to_string(),
     };
-    let name_ciphertext = state.crypto.encrypt_json("households.name.v1", &private)?;
     let household_id = Uuid::new_v4();
+    let key_scope = KeyScope::Household(household_id);
 
     let mut tx = state.pool.begin().await?;
+    create_key(&state.crypto, &mut tx, key_scope).await?;
+    let name_ciphertext = state.crypto.encrypt_json(key_scope, "households.name.v1", &private)?;
     let row = sqlx::query_as::<_, EncryptedHouseholdRecord>(
         r#"
         INSERT INTO households (id, name_ciphertext)
@@ -593,7 +597,7 @@ pub async fn create_shared_meal(
     let private = shared_meal_private(payload)?;
     let meal_ciphertext = state
         .crypto
-        .encrypt_json("household_shared_meals.v1", &private)?;
+        .encrypt_json(KeyScope::Household(household_id), "household_shared_meals.v1", &private)?;
 
     let meal = sqlx::query_as::<_, EncryptedSharedMealRecord>(
         r#"
@@ -669,7 +673,7 @@ pub async fn create_recipe(
 ) -> Result<Json<HouseholdRecipeDto>, AppError> {
     ensure_household_member(&state, auth.user.id, household_id).await?;
     let private = recipe_private(payload)?;
-    let recipe_ciphertext = state.crypto.encrypt_json("household_recipes.v1", &private)?;
+    let recipe_ciphertext = state.crypto.encrypt_json(KeyScope::Household(household_id), "household_recipes.v1", &private)?;
 
     let recipe = sqlx::query_as::<_, EncryptedRecipeRecord>(
         r#"
@@ -777,7 +781,7 @@ pub async fn create_challenge(
     };
     let challenge_ciphertext = state
         .crypto
-        .encrypt_json("household_challenges.v1", &private)?;
+        .encrypt_json(KeyScope::Household(household_id), "household_challenges.v1", &private)?;
 
     let challenge = sqlx::query_as::<_, EncryptedChallengeRecord>(
         r#"
@@ -832,7 +836,7 @@ pub async fn create_challenge_checkin(
     };
     let value_ciphertext = state
         .crypto
-        .encrypt_json("household_challenge_checkins.v1", &private)?;
+        .encrypt_json(KeyScope::Household(household_id), "household_challenge_checkins.v1", &private)?;
     let checkin_date = payload
         .checkin_date
         .unwrap_or_else(|| Utc::now().date_naive());

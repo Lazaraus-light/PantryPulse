@@ -12,6 +12,9 @@ pub struct Config {
     pub backend_port: u16,
     pub database_url: String,
     pub data_encryption_key: String,
+    /// The key that `data_encryption_key` replaces. Only needed until the
+    /// server has started once with the new key.
+    pub data_encryption_key_previous: Option<String>,
     pub jwt_secret: String,
     pub jwt_expiration_seconds: i64,
     pub cors_allowed_origins: Vec<String>,
@@ -78,6 +81,7 @@ impl Config {
                 ConfigError::Missing("DATABASE_URL is required for the backend".to_string())
             })?,
             data_encryption_key,
+            data_encryption_key_previous: read_optional_string("DATA_ENCRYPTION_KEY_PREVIOUS"),
             altcha_hmac_secret: read_optional_string("ALTCHA_HMAC_SECRET")
                 .unwrap_or_else(|| format!("pantrypulse-altcha-signature-v1:{jwt_secret}")),
             altcha_hmac_key_secret: read_optional_string("ALTCHA_HMAC_KEY_SECRET")

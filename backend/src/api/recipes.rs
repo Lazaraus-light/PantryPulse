@@ -26,6 +26,7 @@ use crate::{
         },
     },
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     rate_limit::enforce_rate_limit,
     state::AppState,
@@ -529,7 +530,7 @@ async fn create_recipe_for_user(
         household_id_for_visibility(state, user_id, &visibility, payload.household_id)
             .await?;
     let private = recipe_private_from_create(state, user_id, payload).await?;
-    let recipe_ciphertext = state.crypto.encrypt_json("recipes.recipe.v1", &private)?;
+    let recipe_ciphertext = state.crypto.encrypt_json(KeyScope::shared(user_id, &visibility, household_id), "recipes.recipe.v1", &private)?;
 
     let row = sqlx::query_as::<_, RecipeRecord>(
         r#"
@@ -605,7 +606,7 @@ pub async fn update_recipe(
         .transpose()?
         .unwrap_or(current.status);
     let private = recipe_private_from_update(&state, auth.user.id, current_private, payload).await?;
-    let recipe_ciphertext = state.crypto.encrypt_json("recipes.recipe.v1", &private)?;
+    let recipe_ciphertext = state.crypto.encrypt_json(KeyScope::shared(access.user_id, &visibility, household_id), "recipes.recipe.v1", &private)?;
 
     let row = sqlx::query_as::<_, RecipeRecord>(
         r#"

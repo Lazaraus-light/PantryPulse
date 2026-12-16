@@ -12,8 +12,11 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    api::foods::food_key_scope,
     audit::write_audit_log,
     auth::{find_user_by_id, verify_password, AuthenticatedUser},
+    crypto::KeyScope,
+    data_keys::create_key,
     error::{AppError, ErrorResponse},
     health_consent::{self, HealthConsentStatus, UpdateHealthConsentRequest},
     rate_limit::enforce_rate_limit,
@@ -105,7 +108,8 @@ struct ImportIdMaps {
     pantry_items: HashMap<Uuid, Uuid>,
     recipes: HashMap<Uuid, Uuid>,
     shopping_lists: HashMap<Uuid, Uuid>,
-    challenges: HashMap<Uuid, Uuid>,
+    /// Old challenge id to the new one and its household.
+    challenges: HashMap<Uuid, (Uuid, Uuid)>,
 }
 
 #[utoipa::path(
@@ -293,18 +297,35 @@ pub async fn delete_account(
         return Err(AppError::not_found("account was not found"));
     }
 
+    let mut removed_households = Vec::new();
     if !household_ids.is_empty() {
+        // Foods would otherwise stay behind without a household, and without
+        // the household's key nobody could read them.
         sqlx::query(
+            r#"
+            DELETE FROM foods f
+            WHERE f.household_id = ANY($1)
+              AND f.visibility = 'household'
+              AND NOT EXISTS (
+                SELECT 1 FROM household_members hm WHERE hm.household_id = f.household_id
+              )
+            "#,
+        )
+        .bind(&household_ids)
+        .execute(&mut *tx)
+        .await?;
+        removed_households = sqlx::query_scalar::<_, Uuid>(
             r#"
             DELETE FROM households h
             WHERE h.id = ANY($1)
               AND NOT EXISTS (
                 SELECT 1 FROM household_members hm WHERE hm.household_id = h.id
               )
+            RETURNING h.id
             "#,
         )
         .bind(&household_ids)
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
     }
 
@@ -317,6 +338,11 @@ pub async fn delete_account(
     .await?;
 
     tx.commit().await?;
+    // The stored keys are deleted together with the user and households.
+    state.crypto.forget(KeyScope::User(auth.user.id));
+    for household_id in removed_households {
+        state.crypto.forget(KeyScope::Household(household_id));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -464,7 +490,9 @@ async fn import_households(
         }
 
         let new_id = Uuid::new_v4();
-        let ciphertext = state.crypto.encrypt_json("households.name.v1", &private)?;
+        let key_scope = KeyScope::Household(new_id);
+        create_key(&state.crypto, &mut *tx, key_scope).await?;
+        let ciphertext = state.crypto.encrypt_json(key_scope, "households.name.v1", &private)?;
         sqlx::query("INSERT INTO households (id, name_ciphertext) VALUES ($1, $2)")
             .bind(new_id)
             .bind(ciphertext)
@@ -514,7 +542,11 @@ async fn import_foods(
             .and_then(Value::as_str)
             .map(|barcode| state.crypto.blind_index("foods.barcode.v1", barcode))
             .transpose()?;
-        let ciphertext = state.crypto.encrypt_json("foods.private.v1", &private)?;
+        let ciphertext = state.crypto.encrypt_json(
+            food_key_scope(user_id, &visibility, household_id),
+            "foods.private.v1",
+            &private,
+        )?;
         let new_id = Uuid::new_v4();
 
         sqlx::query(
@@ -580,7 +612,7 @@ async fn import_goals(
             report.skipped("goals", "missing goal payload");
             continue;
         };
-        let ciphertext = state.crypto.encrypt_json("goals.current.v1", &goal)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "goals.current.v1", &goal)?;
         sqlx::query(
             r#"
             INSERT INTO goals (id, user_id, goal_ciphertext)
@@ -617,7 +649,7 @@ async fn import_meal_logs(
             .or_else(|| datetime_field(&entry, "logged_at").map(|value| value.date_naive()))
             .unwrap_or_else(|| Utc::now().date_naive());
         let food_id = mapped_uuid(row, "food_id", &maps.foods);
-        let ciphertext = state.crypto.encrypt_json("meal_logs.entry.v1", &entry)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "meal_logs.entry.v1", &entry)?;
         sqlx::query(
             r#"
             INSERT INTO meal_logs (id, user_id, food_id, logged_date, entry_ciphertext)
@@ -655,7 +687,7 @@ async fn import_health_connections(
         };
         let ciphertext = state
             .crypto
-            .encrypt_json("health.connections.v1", &connection)?;
+            .encrypt_json(KeyScope::User(user_id), "health.connections.v1", &connection)?;
         sqlx::query(
             r#"
             INSERT INTO health_connections (
@@ -703,7 +735,7 @@ async fn import_health_samples(
         let recorded_date = date_field(row, "recorded_date")
             .or_else(|| datetime_field(&sample, "recorded_at").map(|value| value.date_naive()))
             .unwrap_or_else(|| Utc::now().date_naive());
-        let ciphertext = state.crypto.encrypt_json("health.samples.v1", &sample)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "health.samples.v1", &sample)?;
         sqlx::query(
             r#"
             INSERT INTO health_samples (
@@ -737,7 +769,7 @@ async fn import_food_entry_drafts(
             report.skipped("food_entry_drafts", "missing draft payload");
             continue;
         };
-        let ciphertext = state.crypto.encrypt_json("food_entry_drafts.v1", &draft)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "food_entry_drafts.v1", &draft)?;
         sqlx::query(
             r#"
             INSERT INTO food_entry_drafts (id, user_id, source, status, draft_ciphertext)
@@ -808,7 +840,7 @@ async fn import_recipes(
 
         let household_id = mapped_uuid(row, "household_id", &maps.households);
         let visibility = private_visibility(row, household_id);
-        let ciphertext = state.crypto.encrypt_json("recipes.recipe.v1", &recipe)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::shared(user_id, &visibility, household_id), "recipes.recipe.v1", &recipe)?;
         let new_id = Uuid::new_v4();
         sqlx::query(
             r#"
@@ -859,7 +891,7 @@ async fn import_planned_meals(
         }
         let planned_date = date_field(row, "planned_date").unwrap_or_else(|| Utc::now().date_naive());
         let household_id = mapped_uuid(row, "household_id", &maps.households);
-        let ciphertext = state.crypto.encrypt_json("planned_meals.plan.v1", &plan)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "planned_meals.plan.v1", &plan)?;
 
         sqlx::query(
             r#"
@@ -913,7 +945,7 @@ async fn import_recipe_leftovers(
         let recipe_id = mapped_uuid(row, "recipe_id", &maps.recipes);
         let ciphertext = state
             .crypto
-            .encrypt_json("recipe_leftovers.leftover.v1", &leftover)?;
+            .encrypt_json(KeyScope::User(user_id), "recipe_leftovers.leftover.v1", &leftover)?;
 
         sqlx::query(
             r#"
@@ -963,7 +995,7 @@ async fn import_pantry_items(
         let household_id = mapped_uuid(row, "household_id", &maps.households);
         let visibility = private_visibility(row, household_id);
         let food_id = mapped_uuid(row, "food_id", &maps.foods);
-        let ciphertext = state.crypto.encrypt_json("pantry_items.item.v1", &private)?;
+        let ciphertext = state.crypto.encrypt_json(KeyScope::shared(user_id, &visibility, household_id), "pantry_items.item.v1", &private)?;
         let new_id = Uuid::new_v4();
         sqlx::query(
             r#"
@@ -1015,9 +1047,10 @@ async fn import_shopping_lists(
 
         let household_id = mapped_uuid(row, "household_id", &maps.households);
         let visibility = private_visibility(row, household_id);
+        let key_scope = KeyScope::shared(user_id, &visibility, household_id);
         let ciphertext = state
             .crypto
-            .encrypt_json("shopping_lists.list.v1", &private)?;
+            .encrypt_json(key_scope, "shopping_lists.list.v1", &private)?;
         let new_id = Uuid::new_v4();
         sqlx::query(
             r#"
@@ -1049,7 +1082,7 @@ async fn import_shopping_lists(
             }
             let ciphertext = state
                 .crypto
-                .encrypt_json("shopping_lists.item.v1", &private)?;
+                .encrypt_json(key_scope, "shopping_lists.item.v1", &private)?;
             sqlx::query(
                 r#"
                 INSERT INTO shopping_list_items (
@@ -1097,7 +1130,7 @@ async fn import_household_shared_meals(
             .unwrap_or_else(|| Utc::now().date_naive());
         let ciphertext = state
             .crypto
-            .encrypt_json("household_shared_meals.v1", &meal)?;
+            .encrypt_json(KeyScope::Household(household_id), "household_shared_meals.v1", &meal)?;
         sqlx::query(
             r#"
             INSERT INTO household_shared_meals (
@@ -1138,7 +1171,7 @@ async fn import_household_recipes(
         };
         let ciphertext = state
             .crypto
-            .encrypt_json("household_recipes.v1", &recipe)?;
+            .encrypt_json(KeyScope::Household(household_id), "household_recipes.v1", &recipe)?;
         sqlx::query(
             r#"
             INSERT INTO household_recipes (
@@ -1198,7 +1231,7 @@ async fn import_household_challenges(
         };
         let ciphertext = state
             .crypto
-            .encrypt_json("household_challenges.v1", &challenge)?;
+            .encrypt_json(KeyScope::Household(household_id), "household_challenges.v1", &challenge)?;
         let new_id = Uuid::new_v4();
         sqlx::query(
             r#"
@@ -1219,7 +1252,7 @@ async fn import_household_challenges(
         .execute(&mut **tx)
         .await?;
 
-        maps.challenges.insert(old_id, new_id);
+        maps.challenges.insert(old_id, (new_id, household_id));
         report.imported("household_challenges_created");
     }
 
@@ -1235,7 +1268,9 @@ async fn import_household_challenge_checkins(
     report: &mut ImportReport,
 ) -> Result<(), AppError> {
     for row in section(data, "household_challenge_checkins") {
-        let Some(challenge_id) = mapped_uuid(row, "challenge_id", &maps.challenges) else {
+        let Some((challenge_id, household_id)) =
+            uuid_field(row, "challenge_id").and_then(|id| maps.challenges.get(&id).copied())
+        else {
             report.skipped("household_challenge_checkins", "challenge was not restored");
             continue;
         };
@@ -1246,7 +1281,7 @@ async fn import_household_challenge_checkins(
         let checkin_date = date_field(row, "checkin_date").unwrap_or_else(|| Utc::now().date_naive());
         let ciphertext = state
             .crypto
-            .encrypt_json("household_challenge_checkins.v1", &value)?;
+            .encrypt_json(KeyScope::Household(household_id), "household_challenge_checkins.v1", &value)?;
         sqlx::query(
             r#"
             INSERT INTO household_challenge_checkins (

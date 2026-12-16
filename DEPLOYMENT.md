@@ -24,7 +24,7 @@ Generate the data encryption key with:
 openssl rand -base64 32
 ```
 
-Losing `DATA_ENCRYPTION_KEY` makes encrypted user data unrecoverable.
+Losing `DATA_ENCRYPTION_KEY` makes encrypted user data unrecoverable. To replace it, see [Replacing the encryption key](DOCKER.md#replacing-the-encryption-key).
 
 ## Automated Docker Deployment
 

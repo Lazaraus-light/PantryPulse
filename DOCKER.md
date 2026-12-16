@@ -47,6 +47,7 @@ Important values:
 - `DATABASE_URL`
 - `JWT_SECRET`
 - `DATA_ENCRYPTION_KEY`
+- `DATA_ENCRYPTION_KEY_PREVIOUS` (only when [replacing the key](#replacing-the-encryption-key))
 - `FEDERATION_ENABLED`
 - `ALLOW_PUBLIC_REGISTRATION`
 - `REGISTRATION_MODE`
@@ -80,7 +81,7 @@ Important values:
 - `TRAEFIK_HOST`
 - `TRAEFIK_CERTRESOLVER`
 
-The Compose default `DATA_ENCRYPTION_KEY` is development-only. Production mode rejects it; generate a real key with `openssl rand -base64 32` and keep it backed up outside the repository.
+The `DATA_ENCRYPTION_KEY` in `.env.example` is a public placeholder. Compose replaces it with a generated key in the `pantrypulse_secrets` volume; outside Compose, production mode rejects it. To manage the key yourself, generate one with `openssl rand -base64 32` and keep it backed up outside the repository.
 
 Compose defaults registration to `REGISTRATION_MODE=first_user_then_invite` and `ALLOW_PUBLIC_REGISTRATION=false`. The first active account can bootstrap without an invite and becomes admin; later registrations become normal users and require invitation codes from Settings > Profile.
 
@@ -114,24 +115,32 @@ Back up the database and its encryption key first (see [Backups](DEPLOYMENT.md#b
 | --- | --- |
 | Set up with a `.env` file | It keeps its secrets, ports and bind address. The old names `LOCAL_FRONTEND_BIND` and `LOCAL_FRONTEND_PORT` still work. HTTPS is added on port 3443. |
 | Behind Traefik | Run the setup script you used before. Traefik support moved to `docker-compose.traefik.yml`, and the script adds it to `.env` as `COMPOSE_FILE`. If you don't use the scripts, for example in Portainer, add `COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml` yourself. |
-| Set up before 19 June 2026 without a `.env` file | Startup stops with "DATA_ENCRYPTION_KEY is missing" and the data is left untouched. Follow the steps below. |
+| Set up before 19 June 2026 without a `.env` file, or with the placeholder `DATA_ENCRYPTION_KEY` | It used a public key that does not protect the data. `init` generates a new one into the `pantrypulse_secrets` volume and the backend moves the data to it. Back up that volume from now on. |
+
+The first start after upgrading from a version without per-user keys re-encrypts all stored data before the server answers. This takes seconds for a household (about half a minute for 200,000 records) and needs no configuration. If it is interrupted, it continues at the next start. If `DATA_ENCRYPTION_KEY` doesn't match the data, the backend stops with an error and changes nothing.
+
+Older versions can't read the upgraded data. To go back, restore the backup you made before upgrading.
 
 Users who already have health data are asked for consent before they can see it again. Nothing is deleted while they decide.
 
-### Servers set up without a `.env` file
-
-Versions before 19 June 2026 used built-in values when no `.env` file existed. To open that data, create `.env` next to `docker-compose.yml` with those values:
+Servers set up without a `.env` file before 19 June 2026 were at `http://localhost:3000`. The current defaults are ports 80 and 443 on every network interface. To keep the old address, put this in `.env` before you upgrade:
 
 ```sh
-APP_MODE=local
-POSTGRES_PASSWORD=pantrypulse
-DATA_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 PANTRYPULSE_BIND=127.0.0.1
 PANTRYPULSE_HTTP_PORT=3000
 PANTRYPULSE_HTTPS_PORT=3443
 ```
 
-This key is public, so it does not protect the data. Use this only to get back in: export each account under Settings > Data, then import the exports into a new installation with generated secrets.
+### Replacing the encryption key
+
+`DATA_ENCRYPTION_KEY` protects the keys that encrypt the data, so it can be replaced without re-encrypting everything:
+
+1. Back up the database and the current key. The key is in `.env`, or in the `pantrypulse_secrets` volume: `docker compose exec backend cat /secrets/pantrypulse.env`.
+2. In `.env`, set `DATA_ENCRYPTION_KEY_PREVIOUS` to the current key and `DATA_ENCRYPTION_KEY` to a new one from `openssl rand -base64 32`.
+3. Run `docker compose up -d`. The backend log says "stored keys now use the new DATA_ENCRYPTION_KEY".
+4. Remove `DATA_ENCRYPTION_KEY_PREVIOUS` from `.env`. Keep `DATA_ENCRYPTION_KEY` there.
+
+Backups from before the change still need the old key.
 
 For k3s/Kubernetes, use the same backend and frontend images but apply the manifests in [deploy/k3s](deploy/k3s/README.md). TLS terminates at Traefik and forwards plain HTTP to the backend and frontend services.
 

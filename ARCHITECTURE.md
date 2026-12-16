@@ -65,6 +65,9 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `api/federation`: federation status guardrails
 - `api/account`: authenticated account export, import, and deletion
 - `health/providers`: adapter interface for future wearable integrations
+- `crypto`: payload encryption and blind indexes, with the opened keys held in memory
+- `key_wrap`: wraps data keys with the root key (`DATA_ENCRYPTION_KEY`)
+- `data_keys`: creates, stores and loads data keys, and upgrades older data at startup
 - `ocr`: provider abstraction for local Tesseract, future AI-enhanced OCR, and future cloud OCR adapters
 
 ## Data Model
@@ -98,8 +101,13 @@ Core tables:
 - `auth_altcha_challenges`
 - `auth_rate_limits`
 - `revoked_tokens`
+- `data_keys`
 
-Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes. User profile metrics such as weight, height, and body fat percentage live in the encrypted user profile payload. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
+Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes.
+
+Each user and household has its own key in `data_keys`; [SECURITY.md](SECURITY.md#keys) describes the keys and formats. Writing a payload names its owner with `KeyScope`: the household for rows with `visibility = household` and for household tables, the instance for instance-wide foods and invitations, otherwise the user. Changing who can see a record re-encrypts it. Reading needs no owner, because each payload carries its key id. `ENCRYPTED_TABLES` in `data_keys.rs` lists every encrypted column with its owner; a new encrypted column must be added there. Keys are loaded at startup and refreshed every minute, so run one backend process: a second one would not see a new user until its next refresh.
+
+User profile metrics such as weight, height, and body fat percentage live in the encrypted user profile payload. Exact meal timestamps and macro values are encrypted; a date bucket remains plaintext so the daily dashboard can query efficiently.
 
 Registration creates the first active user as admin and all later users as members. After bootstrap, member registration requires a valid invitation code by default. Invitation records store token blind indexes and encrypted invite metadata, so invite codes can be validated without storing raw tokens. Issued ALTCHA challenges and auth throttle buckets are also stored by blind index, which allows one-time challenge claims and abuse throttling without persisting raw challenge strings, emails, invitation tokens, barcode values, user ids, or IP-derived identifiers. JWT sessions carry a per-token `jti`; logout stores that `jti` in `revoked_tokens` until expiry so the bearer token can no longer authenticate.
 

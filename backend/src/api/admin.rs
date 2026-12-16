@@ -544,7 +544,7 @@ mod tests {
     use super::*;
     use crate::{
         auth::UserDto,
-        config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY},
+        test_support::test_config,
     };
 
     #[tokio::test]
@@ -618,52 +618,6 @@ mod tests {
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse")
             .expect("test pool should be created lazily");
-        AppState::new(test_config(), pool).expect("test app state should be valid")
-    }
-
-    fn test_config() -> Config {
-        Config {
-            app_mode: "local".to_string(),
-            backend_host: "127.0.0.1".to_string(),
-            backend_port: 8080,
-            database_url: "postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse"
-                .to_string(),
-            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
-            jwt_secret: "test-secret".to_string(),
-            jwt_expiration_seconds: 3600,
-            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
-            max_request_body_bytes: 5 * 1024 * 1024,
-            altcha_hmac_secret: "test-altcha-secret".to_string(),
-            altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
-            auth_rate_limit_window_seconds: 300,
-            auth_register_rate_limit_attempts: 10,
-            auth_login_rate_limit_attempts: 10,
-            auth_altcha_rate_limit_attempts: 60,
-            auth_invitation_rate_limit_attempts: 10,
-            barcode_lookup_rate_limit_attempts: 120,
-            ocr_draft_rate_limit_attempts: 30,
-            ai_draft_rate_limit_attempts: 20,
-            external_recipe_rate_limit_attempts: 60,
-            health_sample_rate_limit_attempts: 120,
-            health_sync_rate_limit_attempts: 20,
-            account_export_rate_limit_attempts: 10,
-            account_import_rate_limit_attempts: 5,
-            run_migrations: false,
-            registration_mode: "first_user_then_invite".to_string(),
-            allow_public_registration: false,
-            features: FeatureFlags {
-                federation_enabled: false,
-                health_connect_enabled: true,
-                samsung_health_enabled: true,
-                apple_health_enabled: true,
-                garmin_enabled: false,
-                ocr_enabled: true,
-                ai_assist_enabled: false,
-                recipe_providers_enabled: true,
-            },
-            ai_provider_mode: "disabled".to_string(),
-            ai_provider_endpoint: None,
-            themealdb_api_key: "1".to_string(),
-        }
+        AppState::new(test_config("postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse"), pool).expect("test app state should be valid")
     }
 }
