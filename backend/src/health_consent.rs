@@ -19,7 +19,9 @@ use tokio::time::{interval, Duration as TokioDuration};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{audit::write_audit_log, auth::UserPrivateData, error::AppError, state::AppState};
+use crate::{
+    audit::write_audit_log, auth::UserPrivateData, crypto::KeyScope, error::AppError, state::AppState,
+};
 
 /// Hours between withdrawing consent and the health data being removed.
 pub const PURGE_GRACE_HOURS: i64 = 48;
@@ -197,7 +199,7 @@ async fn purge_user(state: &AppState, user_id: Uuid) -> Result<bool, AppError> {
     private.body_fat_percent = None;
     private.birth_year = None;
     private.sex_for_bmr = None;
-    let profile = state.crypto.encrypt_json("users.profile.v1", &private)?;
+    let profile = state.crypto.encrypt_json(KeyScope::User(user_id), "users.profile.v1", &private)?;
 
     sqlx::query(
         r#"

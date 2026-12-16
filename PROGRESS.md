@@ -174,7 +174,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Ch
 - Host environment currently lacks Rust/Cargo, so backend verification should be run through Docker or on a machine with Rust installed.
 - Frontend dependencies must be installed before local Vite commands can run.
 - Docker CLI is present in the current environment, but the Docker daemon socket was unavailable during verification.
-- Losing `DATA_ENCRYPTION_KEY` makes encrypted user data unrecoverable; key rotation tooling is not implemented yet.
+- Losing `DATA_ENCRYPTION_KEY` makes encrypted user data unrecoverable.
 
 ### Technical Debt
 

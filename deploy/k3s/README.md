@@ -132,6 +132,8 @@ Then open `http://127.0.0.1:8088`.
 - `AI_ASSIST_ENABLED=false` keeps AI optional for beta.
 - The default k3s `local-path` storage class is fine for a single-node test instance. Use managed storage for multi-node clusters.
 - Back up `DATA_ENCRYPTION_KEY` and PostgreSQL together.
+- The backend upgrades stored data before it answers requests. The startup probe allows 30 minutes. If that is not enough, the pod restarts and continues where it stopped.
+- To replace `DATA_ENCRYPTION_KEY`, add the old value to the secret as `DATA_ENCRYPTION_KEY_PREVIOUS`, set the new `DATA_ENCRYPTION_KEY`, and restart the backend. Remove the old value after the log says that stored keys use the new one.
 
 ## Backup And Restore
 

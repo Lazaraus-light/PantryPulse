@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     audit::write_audit_log,
     auth::{find_user_by_id, AuthenticatedUser, UserDto},
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     health::providers::{
         provider_by_id, provider_descriptors, HealthProviderError, HealthSample,
@@ -643,7 +644,7 @@ pub async fn create_bridge_token(
     };
     let token_ciphertext = state
         .crypto
-        .encrypt_json("health.bridge_tokens.v1", &private)?;
+        .encrypt_json(KeyScope::User(auth.user.id), "health.bridge_tokens.v1", &private)?;
 
     let row = sqlx::query_as::<_, EncryptedHealthBridgeTokenRecord>(
         r#"
@@ -818,16 +819,11 @@ async fn insert_health_sample(
     private: &HealthSamplePrivateData,
     replace_existing: bool,
 ) -> Result<Option<HealthSampleDto>, AppError> {
-    let sample_ciphertext = state.crypto.encrypt_json("health.samples.v1", private)?;
-    let source_sample_id_blind_index = source_sample_id
-        .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            state.crypto.blind_index(
-                "health.source_sample_id.v1",
-                &format!("{provider_id}:{}", value.trim()),
-            )
-        })
-        .transpose()?;
+    let sample_ciphertext = state.crypto.encrypt_json(KeyScope::User(user_id), "health.samples.v1", private)?;
+    let source_sample_id_blind_index = match source_sample_id.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => Some(source_sample_index(state, user_id, provider_id, value).await?),
+        None => None,
+    };
 
     let query = if replace_existing && source_sample_id_blind_index.is_some() {
         r#"
@@ -864,6 +860,37 @@ async fn insert_health_sample(
     .await?;
 
     row.map(|row| row.decrypt(state)).transpose()
+}
+
+/// Lookup value that keeps a sample from being stored twice. The id itself isn't
+/// stored, so a value written by an older version can only be brought up to
+/// date here, when the phone sends the same sample again.
+async fn source_sample_index(
+    state: &AppState,
+    user_id: Uuid,
+    provider_id: &str,
+    source_sample_id: &str,
+) -> Result<String, AppError> {
+    const CONTEXT: &str = "health.source_sample_id.v1";
+    let value = format!("{provider_id}:{source_sample_id}");
+    let index = state.crypto.blind_index(CONTEXT, &value)?;
+    let legacy = state.crypto.legacy_blind_indexes(CONTEXT, &value)?;
+    if !legacy.is_empty() {
+        sqlx::query(
+            r#"
+            UPDATE health_samples
+            SET source_sample_id_blind_index = $1
+            WHERE user_id = $2 AND provider_id = $3 AND source_sample_id_blind_index = ANY($4)
+            "#,
+        )
+        .bind(&index)
+        .bind(user_id)
+        .bind(provider_id)
+        .bind(&legacy)
+        .execute(&state.pool)
+        .await?;
+    }
+    Ok(index)
 }
 
 async fn last_sync_time(
@@ -904,7 +931,7 @@ async fn upsert_connection(
     };
     let config_ciphertext = state
         .crypto
-        .encrypt_json("health.connections.v1", &private)?;
+        .encrypt_json(KeyScope::User(user_id), "health.connections.v1", &private)?;
 
     sqlx::query(
         r#"
@@ -1093,17 +1120,17 @@ async fn health_bridge_token_auth_record(
     state: &AppState,
     token: &str,
 ) -> Result<HealthBridgeTokenAuthRecord, AppError> {
-    let token_blind_index = state.crypto.blind_index("health.bridge_token.v1", token)?;
+    let token_indexes = state.crypto.token_indexes("health.bridge_token.v1", token)?;
     sqlx::query_as::<_, HealthBridgeTokenAuthRecord>(
         r#"
         SELECT id, user_id, provider_id
         FROM health_bridge_tokens
-        WHERE token_blind_index = $1
+        WHERE token_blind_index = ANY($1)
           AND revoked_at IS NULL
           AND expires_at > now()
         "#,
     )
-    .bind(token_blind_index)
+    .bind(token_indexes)
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(|| AppError::unauthorized("invalid or expired health bridge token"))
@@ -1118,12 +1145,11 @@ fn generate_bridge_token() -> String {
 #[cfg(test)]
 mod tests {
     use axum::{extract::FromRequestParts, http::Request};
-    use sqlx::postgres::PgPoolOptions;
 
     use super::*;
     use crate::{
-        auth::{UserPrivateData, UserRecord},
-        config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY},
+        auth::{find_user_by_id, UserRecord},
+        test_support::{self, delete_test_user, integration_state, test_config},
     };
 
     #[test]
@@ -1152,7 +1178,7 @@ mod tests {
 
     #[test]
     fn apple_health_descriptor_supports_bridge_tokens() {
-        let config = test_config("postgres://pantrypulse:test@localhost/pantrypulse".to_string());
+        let config = test_config("postgres://pantrypulse:test@localhost/pantrypulse");
         let descriptor = provider_descriptors(&config)
             .into_iter()
             .find(|provider| provider.id == "apple_health")
@@ -1373,6 +1399,40 @@ mod tests {
         delete_test_user(&state, user.id).await;
     }
 
+    #[tokio::test]
+    async fn a_resent_sample_from_before_the_key_upgrade_is_not_duplicated() {
+        let Some(database) = test_support::TestDatabase::create().await else {
+            return;
+        };
+        const OLD_KEY: &str = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+        let state = database.state(OLD_KEY, None);
+        crate::data_keys::prepare(&state.crypto, &state.pool).await.expect("keys should load");
+        let user = insert_test_user(&state).await;
+        state.crypto.add_key(Uuid::new_v4(), KeyScope::Legacy, state.crypto.root().bytes().clone());
+
+        let sample = HealthSamplePrivateData {
+            kind: "weight".to_string(),
+            value: 80.0,
+            unit: "kg".to_string(),
+            recorded_at: Utc::now(),
+            metadata: BTreeMap::new(),
+        };
+        let insert = |replace| insert_health_sample(&state, user.id, "samsung_health", Some("weight-1"), &sample, replace);
+        insert(false).await.expect("sample should insert").expect("sample should be new");
+        let old_index =
+            crate::crypto::legacy::blind_index(OLD_KEY, "health.source_sample_id.v1", "samsung_health:weight-1");
+        sqlx::query("UPDATE health_samples SET source_sample_id_blind_index = $1")
+            .bind(&old_index)
+            .execute(&state.pool)
+            .await
+            .expect("index should update");
+
+        assert!(insert(false).await.expect("resend should work").is_none());
+        assert!(insert(true).await.expect("replace should work").is_some());
+        assert_eq!(sample_count(&state, user.id).await, 1);
+        database.remove().await;
+    }
+
     fn manual_sample(value: f64) -> CreateHealthSampleRequest {
         CreateHealthSampleRequest {
             provider_id: Some("manual".to_string()),
@@ -1553,84 +1613,14 @@ mod tests {
         delete_test_user(&state, user.id).await;
     }
 
-    async fn integration_state() -> Option<AppState> {
-        let database_url = std::env::var("PANTRYPULSE_TEST_DATABASE_URL").ok()?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
-            .await
-            .expect("test database should be reachable");
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .expect("migrations should run for bridge token tests");
-        Some(AppState::new(test_config(database_url), pool).expect("test state should be valid"))
-    }
-
     async fn insert_test_user(state: &AppState) -> UserRecord {
-        let id = Uuid::new_v4();
-        let email = format!("bridge-test-{id}@example.com");
-        let display_name = "Bridge Test User".to_string();
-        let email_blind_index = state
-            .crypto
-            .blind_index("users.email.v1", &email)
-            .expect("email blind index should be created");
-        let profile_ciphertext = state
-            .crypto
-            .encrypt_json(
-                "users.profile.v1",
-                &UserPrivateData {
-                    email: email.clone(),
-                    display_name: display_name.clone(),
-                    weight_kg: None,
-                    height_cm: None,
-                    body_fat_percent: None,
-                    birth_year: None,
-                    sex_for_bmr: None,
-                },
-            )
-            .expect("profile should encrypt");
-
-        sqlx::query(
-            r#"
-            INSERT INTO users (
-                id, email_blind_index, profile_ciphertext, password_hash, role, is_active,
-                health_data_consent
-            )
-            VALUES ($1, $2, $3, 'test-password-hash', 'member', true, true)
-            "#,
-        )
-        .bind(id)
-        .bind(email_blind_index)
-        .bind(profile_ciphertext)
-        .execute(&state.pool)
-        .await
-        .expect("test user should insert");
-
-        UserRecord {
-            id,
-            email,
-            display_name,
-            weight_kg: None,
-            height_cm: None,
-            body_fat_percent: None,
-            birth_year: None,
-            sex_for_bmr: None,
-            password_hash: "test-password-hash".to_string(),
-            role: "member".to_string(),
-            is_active: true,
-            must_change_password: false,
-            temporary_password_used_at: None,
-            password_changed_at: None,
-        }
-    }
-
-    async fn delete_test_user(state: &AppState, user_id: Uuid) {
-        sqlx::query("DELETE FROM users WHERE id = $1")
-            .bind(user_id)
+        let user = test_support::insert_test_user(state, "bridge-test").await;
+        sqlx::query("UPDATE users SET health_data_consent = true WHERE id = $1")
+            .bind(user.id)
             .execute(&state.pool)
             .await
-            .expect("test user should delete");
+            .expect("consent should be stored");
+        find_user_by_id(state, user.id).await.expect("test user should load")
     }
 
     fn trend_sample(
@@ -1677,50 +1667,5 @@ mod tests {
             .expect("request should build")
             .into_parts();
         parts
-    }
-
-    fn test_config(database_url: String) -> Config {
-        Config {
-            app_mode: "local".to_string(),
-            backend_host: "127.0.0.1".to_string(),
-            backend_port: 8080,
-            database_url,
-            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
-            jwt_secret: "test-secret".to_string(),
-            jwt_expiration_seconds: 3600,
-            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
-            max_request_body_bytes: 5 * 1024 * 1024,
-            altcha_hmac_secret: "test-altcha-secret".to_string(),
-            altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
-            auth_rate_limit_window_seconds: 300,
-            auth_register_rate_limit_attempts: 10,
-            auth_login_rate_limit_attempts: 10,
-            auth_altcha_rate_limit_attempts: 60,
-            auth_invitation_rate_limit_attempts: 10,
-            barcode_lookup_rate_limit_attempts: 120,
-            ocr_draft_rate_limit_attempts: 30,
-            ai_draft_rate_limit_attempts: 20,
-            external_recipe_rate_limit_attempts: 60,
-            health_sample_rate_limit_attempts: 120,
-            health_sync_rate_limit_attempts: 20,
-            account_export_rate_limit_attempts: 10,
-            account_import_rate_limit_attempts: 5,
-            run_migrations: false,
-            registration_mode: "first_user_then_invite".to_string(),
-            allow_public_registration: false,
-            features: FeatureFlags {
-                federation_enabled: false,
-                health_connect_enabled: true,
-                samsung_health_enabled: true,
-                apple_health_enabled: true,
-                garmin_enabled: false,
-                ocr_enabled: true,
-                ai_assist_enabled: false,
-                recipe_providers_enabled: true,
-            },
-            ai_provider_mode: "disabled".to_string(),
-            ai_provider_endpoint: None,
-            themealdb_api_key: "1".to_string(),
-        }
     }
 }

@@ -65,6 +65,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           DATA_ENCRYPTION_KEY: ${{ secrets.DATA_ENCRYPTION_KEY }}
+          DATA_ENCRYPTION_KEY_PREVIOUS: ${{ secrets.DATA_ENCRYPTION_KEY_PREVIOUS }}
           ALTCHA_HMAC_SECRET: ${{ secrets.ALTCHA_HMAC_SECRET }}
           ALTCHA_HMAC_KEY_SECRET: ${{ secrets.ALTCHA_HMAC_KEY_SECRET }}
           THEMEALDB_API_KEY: ${{ secrets.THEMEALDB_API_KEY }}

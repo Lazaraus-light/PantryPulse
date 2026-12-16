@@ -3,15 +3,19 @@ mod audit;
 mod auth;
 mod config;
 mod crypto;
+mod data_keys;
 mod database;
 mod error;
 mod health;
 mod health_consent;
+mod key_wrap;
 mod ocr;
 mod rate_limit;
 mod state;
+#[cfg(test)]
+mod test_support;
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, process::ExitCode};
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -30,7 +34,18 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use crate::{config::Config, database::connect, state::AppState};
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            // Not `Debug`, which would hide the instructions in the message.
+            eprintln!("ERROR: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
 
     tracing_subscriber::registry()
@@ -50,6 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr: SocketAddr = format!("{}:{}", config.backend_host, config.backend_port).parse()?;
     let state = AppState::new(config, pool)?;
+    data_keys::prepare(&state.crypto, &state.pool).await?;
 
     // `pantrypulse-backend purge-health-data` removes health data whose 48-hour
     // grace period after consent withdrawal has ended, then exits. The server
@@ -63,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cors = cors_layer(&state.config)?;
     rate_limit::spawn_rate_limit_cleanup(state.clone());
     health_consent::spawn_health_data_purge(state.clone());
+    data_keys::spawn_key_refresh(state.clone());
     auth::spawn_revoked_token_cleanup(state.clone());
 
     let app = api::router()

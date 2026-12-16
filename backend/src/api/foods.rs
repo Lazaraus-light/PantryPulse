@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
+    crypto::KeyScope,
     error::{AppError, ErrorResponse},
     rate_limit::enforce_rate_limit,
     state::AppState,
@@ -273,7 +274,11 @@ pub async fn create_food_for_user(
         sugar_g: payload.sugar_g.unwrap_or(0.0),
         sodium_mg: payload.sodium_mg.unwrap_or(0.0),
     };
-    let food_ciphertext = state.crypto.encrypt_json("foods.private.v1", &private)?;
+    let food_ciphertext = state.crypto.encrypt_json(
+        food_key_scope(user_id, visibility, stored_household_id),
+        "foods.private.v1",
+        &private,
+    )?;
 
     let food = sqlx::query_as::<_, EncryptedFoodRecord>(
         r#"
@@ -811,10 +816,27 @@ pub async fn share_food(
         auth.require_admin()?;
     }
 
+    let household_id = payload.household_id.filter(|_| visibility == "household");
+    let mut tx = state.pool.begin().await?;
+    let food_ciphertext: Vec<u8> = sqlx::query_scalar(
+        "SELECT food_ciphertext FROM foods WHERE id = $1 AND owner_user_id = $2 FOR UPDATE",
+    )
+    .bind(food_id)
+    .bind(auth.user.id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::not_found("food was not found"))?;
+    // Who can see the food decides whose key protects it.
+    let food_ciphertext = state.crypto.reencrypt(
+        food_key_scope(auth.user.id, &visibility, household_id),
+        "foods.private.v1",
+        &food_ciphertext,
+    )?;
+
     let row = sqlx::query_as::<_, EncryptedFoodRecord>(
         r#"
         UPDATE foods
-        SET visibility = $1, household_id = $2, updated_at = now()
+        SET visibility = $1, household_id = $2, food_ciphertext = $5, updated_at = now()
         WHERE id = $3 AND owner_user_id = $4
         RETURNING
             id,
@@ -831,18 +853,25 @@ pub async fn share_food(
         "#,
     )
     .bind(&visibility)
-    .bind(if visibility == "household" {
-        payload.household_id
-    } else {
-        None
-    })
+    .bind(household_id)
     .bind(food_id)
     .bind(auth.user.id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::not_found("food was not found"))?;
+    .bind(food_ciphertext)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     Ok(Json(row.decrypt(&state)?))
+}
+
+/// Foods shared with a household or with everyone on the server outlive their
+/// owner's account, so they are not protected with the owner's key.
+pub(crate) fn food_key_scope(owner: Uuid, visibility: &str, household_id: Option<Uuid>) -> KeyScope {
+    if visibility == "instance" {
+        KeyScope::Instance
+    } else {
+        KeyScope::shared(owner, visibility, household_id)
+    }
 }
 
 fn matches_food_query(food: &FoodDto, query: Option<&str>) -> bool {

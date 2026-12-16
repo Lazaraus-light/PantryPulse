@@ -23,6 +23,8 @@ use crate::{
         bearer_token_from_headers, create_token, decode_token, hash_password, revoke_token,
         verify_password, verify_password_dummy, AuthenticatedUser, EncryptedUserRecord, UserDto, UserPrivateData,
     },
+    crypto::KeyScope,
+    data_keys::create_key,
     error::{AppError, ErrorResponse},
     rate_limit::{client_rate_limit_identifier, enforce_rate_limit},
     state::AppState,
@@ -312,7 +314,7 @@ pub async fn create_invitation(
     };
     let invite_ciphertext = state
         .crypto
-        .encrypt_json("auth.invitations.v1", &private)?;
+        .encrypt_json(KeyScope::Instance, "auth.invitations.v1", &private)?;
 
     let row = sqlx::query_as::<_, EncryptedInvitationRecord>(
         r#"
@@ -450,18 +452,6 @@ pub async fn register(
     verify_altcha_payload(&state, payload.altcha.as_deref()).await?;
 
     let password_hash = hash_password(&payload.password)?;
-    let profile_ciphertext = state.crypto.encrypt_json(
-        "users.profile.v1",
-        &UserPrivateData {
-            email: email.clone(),
-            display_name,
-            weight_kg: None,
-            height_cm: None,
-            body_fat_percent: None,
-            birth_year: None,
-            sex_for_bmr: None,
-        },
-    )?;
     let mut tx = state.pool.begin().await?;
 
     sqlx::query("SELECT pg_advisory_xact_lock(7182026)")
@@ -506,6 +496,22 @@ pub async fn register(
         "member"
     };
 
+    let user_id = Uuid::new_v4();
+    create_key(&state.crypto, &mut tx, KeyScope::User(user_id)).await?;
+    let profile_ciphertext = state.crypto.encrypt_json(
+        KeyScope::User(user_id),
+        "users.profile.v1",
+        &UserPrivateData {
+            email: email.clone(),
+            display_name,
+            weight_kg: None,
+            height_cm: None,
+            body_fat_percent: None,
+            birth_year: None,
+            sex_for_bmr: None,
+        },
+    )?;
+
     let user = sqlx::query_as::<_, EncryptedUserRecord>(
         r#"
         INSERT INTO users (id, email_blind_index, profile_ciphertext, password_hash, role, is_active)
@@ -514,7 +520,7 @@ pub async fn register(
                   must_change_password, temporary_password_used_at, password_changed_at
         "#,
     )
-    .bind(Uuid::new_v4())
+    .bind(user_id)
     .bind(email_blind_index)
     .bind(profile_ciphertext)
     .bind(password_hash)
@@ -683,18 +689,18 @@ async fn validate_registration_invitation(
     invite_token: &str,
     email_blind_index: &str,
 ) -> Result<Uuid, AppError> {
-    let token_blind_index = state
+    let token_indexes = state
         .crypto
-        .blind_index("auth.invitation_token.v1", invite_token)?;
+        .token_indexes("auth.invitation_token.v1", invite_token)?;
     let invitation = sqlx::query_as::<_, RegistrationInvitationRecord>(
         r#"
         SELECT id, invited_email_blind_index, expires_at, accepted_at, revoked_at
         FROM account_invitations
-        WHERE token_blind_index = $1
+        WHERE token_blind_index = ANY($1)
         FOR UPDATE
         "#,
     )
-    .bind(token_blind_index)
+    .bind(token_indexes)
     .fetch_optional(&mut **tx)
     .await?
     .ok_or_else(|| AppError::bad_request("invitation code is invalid"))?;
@@ -1058,19 +1064,19 @@ pub async fn confirm_password_reset(
     }
 
     let password_hash = hash_password(&payload.new_password)?;
-    let token_blind_index = state
+    let token_indexes = state
         .crypto
-        .blind_index("auth.password_reset_token.v1", reset_token)?;
+        .token_indexes("auth.password_reset_token.v1", reset_token)?;
     let mut tx = state.pool.begin().await?;
     let token = sqlx::query_as::<_, PasswordResetTokenRecord>(
         r#"
         SELECT user_id, expires_at, used_at
         FROM password_reset_tokens
-        WHERE token_blind_index = $1
+        WHERE token_blind_index = ANY($1)
         FOR UPDATE
         "#,
     )
-    .bind(token_blind_index)
+    .bind(token_indexes)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| AppError::bad_request("reset token is invalid"))?;
@@ -1204,6 +1210,7 @@ pub async fn update_profile(
         crate::health_consent::require_health_consent(&state, auth.user.id).await?;
     }
     let profile_ciphertext = state.crypto.encrypt_json(
+        KeyScope::User(auth.user.id),
         "users.profile.v1",
         &UserPrivateData {
             email: current.email,
@@ -1338,9 +1345,8 @@ mod tests {
     use super::*;
     use altcha::{solve_challenge, SolveChallengeOptions};
     use axum::http::StatusCode;
-    use sqlx::postgres::PgPoolOptions;
 
-    use crate::config::{Config, FeatureFlags, DEFAULT_DEV_DATA_ENCRYPTION_KEY};
+    use crate::test_support::integration_state;
 
     #[test]
     fn verifies_valid_altcha_payload() {
@@ -1493,64 +1499,5 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.status, StatusCode::TOO_MANY_REQUESTS);
-    }
-
-    async fn integration_state() -> Option<AppState> {
-        let database_url = std::env::var("PANTRYPULSE_TEST_DATABASE_URL").ok()?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
-            .await
-            .expect("test database should be reachable");
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .expect("migrations should run for auth tests");
-        Some(AppState::new(test_config(database_url), pool).expect("test state should be valid"))
-    }
-
-    fn test_config(database_url: String) -> Config {
-        Config {
-            app_mode: "local".to_string(),
-            backend_host: "127.0.0.1".to_string(),
-            backend_port: 8080,
-            database_url,
-            data_encryption_key: DEFAULT_DEV_DATA_ENCRYPTION_KEY.to_string(),
-            jwt_secret: "test-secret".to_string(),
-            jwt_expiration_seconds: 3600,
-            cors_allowed_origins: vec!["http://localhost:5173".to_string()],
-            max_request_body_bytes: 5 * 1024 * 1024,
-            altcha_hmac_secret: "test-altcha-secret".to_string(),
-            altcha_hmac_key_secret: "test-altcha-key-secret".to_string(),
-            auth_rate_limit_window_seconds: 300,
-            auth_register_rate_limit_attempts: 10,
-            auth_login_rate_limit_attempts: 10,
-            auth_altcha_rate_limit_attempts: 60,
-            auth_invitation_rate_limit_attempts: 10,
-            barcode_lookup_rate_limit_attempts: 120,
-            ocr_draft_rate_limit_attempts: 30,
-            ai_draft_rate_limit_attempts: 20,
-            external_recipe_rate_limit_attempts: 60,
-            health_sample_rate_limit_attempts: 120,
-            health_sync_rate_limit_attempts: 20,
-            account_export_rate_limit_attempts: 10,
-            account_import_rate_limit_attempts: 5,
-            run_migrations: false,
-            registration_mode: "open".to_string(),
-            allow_public_registration: true,
-            features: FeatureFlags {
-                federation_enabled: false,
-                health_connect_enabled: true,
-                samsung_health_enabled: true,
-                apple_health_enabled: true,
-                garmin_enabled: false,
-                ocr_enabled: true,
-                ai_assist_enabled: false,
-                recipe_providers_enabled: true,
-            },
-            ai_provider_mode: "disabled".to_string(),
-            ai_provider_endpoint: None,
-            themealdb_api_key: "1".to_string(),
-        }
     }
 }
