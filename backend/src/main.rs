@@ -2,6 +2,7 @@ mod api;
 mod audit;
 mod auth;
 mod config;
+mod content_digest;
 mod crypto;
 mod data_keys;
 mod database;
@@ -22,7 +23,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
-        HeaderValue, Method,
+        HeaderName, HeaderValue, Method,
     },
 };
 use tokio::net::TcpListener;
@@ -138,7 +139,11 @@ fn cors_layer(config: &Config) -> Result<CorsLayer, Box<dyn std::error::Error>> 
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
+        .allow_headers([
+            AUTHORIZATION,
+            CONTENT_TYPE,
+            HeaderName::from_static(content_digest::CONTENT_DIGEST),
+        ]);
 
     let origins = config
         .cors_allowed_origins

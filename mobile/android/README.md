@@ -24,7 +24,7 @@ The app syncs when you open it, and every few hours in the background if Health 
 | Weight | `weight` | Every measurement, kg |
 | Body fat | `body_fat_percent` | Every measurement |
 
-Samples are uploaded to `/api/health/samples` with `provider_id: health_connect` and `replace_existing: true`, so re-syncing never creates duplicates and running daily totals are replaced in place. The app uses a bridge token that can only write health samples for this provider. It is created by the web app when you turn on sync, and it is stored encrypted with an Android Keystore key.
+Samples are uploaded to `/api/health/samples` with `provider_id: health_connect` and `replace_existing: true`, so re-syncing never creates duplicates and running daily totals are replaced in place. Each upload carries a SHA-256 hash in the `Content-Digest` header, which the server checks before it stores the sample. The app uses a bridge token that can only write health samples for this provider. It is created by the web app when you turn on sync, and it is stored encrypted with an Android Keystore key.
 
 ## How the app works
 

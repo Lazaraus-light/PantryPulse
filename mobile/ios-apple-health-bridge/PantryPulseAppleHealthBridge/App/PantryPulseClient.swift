@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 final class PantryPulseClient {
@@ -42,9 +43,11 @@ final class PantryPulseClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try encoder.encode(sample)
+        let body = try encoder.encode(sample)
+        request.httpBody = body
+        request.setValue(Self.contentDigest(of: body), forHTTPHeaderField: "Content-Digest")
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: RefuseRedirects())
         guard let httpResponse = response as? HTTPURLResponse else {
             throw BridgeError.invalidResponse(0, "Missing HTTP response.")
         }
@@ -56,8 +59,14 @@ final class PantryPulseClient {
             return .skipped
         }
 
-        let body = String(data: data, encoding: .utf8) ?? ""
-        throw BridgeError.invalidResponse(httpResponse.statusCode, body)
+        let message = String(data: data, encoding: .utf8) ?? ""
+        throw BridgeError.invalidResponse(httpResponse.statusCode, message)
+    }
+
+    /// SHA-256 for the Content-Digest header (RFC 9530), so the server can
+    /// detect a damaged upload.
+    static func contentDigest(of body: Data) -> String {
+        "sha-256=:\(Data(SHA256.hash(data: body)).base64EncodedString()):"
     }
 
     private enum UploadStatus {
@@ -66,3 +75,15 @@ final class PantryPulseClient {
     }
 }
 
+/// A redirect could send health data and the token to another address, or over
+/// an unencrypted connection.
+private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}

@@ -8,6 +8,9 @@
 # - Secrets must come from the env file; nothing is generated.
 # - Traefik terminates TLS, so the frontend serves plain HTTP.
 # - The external Docker network "traefik" must exist and be attached to Traefik.
+# - TRAEFIK_TLS_OPTIONS=pantrypulse@file requires TLS 1.3. Add
+#   deploy/traefik/pantrypulse-tls.yml to Traefik first: with options that
+#   Traefik doesn't know, the site is unreachable.
 #
 # Set PANTRYPULSE_BIND=127.0.0.1 PANTRYPULSE_HTTP_PORT=3000
 # PANTRYPULSE_HTTPS_PORT=3443 so the published ports don't clash with Traefik
@@ -42,6 +45,7 @@ services:
       - "traefik.http.routers.pantrypulse-api.entrypoints=websecure"
       - "traefik.http.routers.pantrypulse-api.tls=true"
       - "traefik.http.routers.pantrypulse-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse-api.tls.options=${TRAEFIK_TLS_OPTIONS:-default}"
       - "traefik.http.routers.pantrypulse-api.priority=100"
       - "traefik.http.services.pantrypulse-api.loadbalancer.server.port=8080"
     networks:
@@ -66,6 +70,7 @@ services:
       - "traefik.http.routers.pantrypulse.entrypoints=websecure"
       - "traefik.http.routers.pantrypulse.tls=true"
       - "traefik.http.routers.pantrypulse.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.pantrypulse.tls.options=${TRAEFIK_TLS_OPTIONS:-default}"
       - "traefik.http.routers.pantrypulse.priority=1"
       - "traefik.http.services.pantrypulse.loadbalancer.server.port=80"
     networks:

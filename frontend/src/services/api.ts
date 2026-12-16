@@ -103,6 +103,21 @@ function body(payload: JsonBody): string {
   return JSON.stringify(payload);
 }
 
+/** Health data is only sent over HTTPS, or to a server on this computer. */
+function requireSecureConnection() {
+  if (window.isSecureContext === false) {
+    throw new Error(
+      "Health data can only be sent over a secure connection. Open PantryPulse with https:// and try again."
+    );
+  }
+}
+
+/** SHA-256 for the Content-Digest header (RFC 9530), so the server can detect a damaged upload. */
+async function contentDigest(content: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return `sha-256=:${btoa(String.fromCharCode(...new Uint8Array(hash)))}:`;
+}
+
 export const api = {
   live: () => request<{ status: string }>("/health/live"),
   federationStatus: () => request<FederationStatus>("/federation/status"),
@@ -144,11 +159,13 @@ export const api = {
       body: body(payload)
     }),
   me: (token: string) => request<User>("/auth/me", {}, token),
-  updateProfile: (token: string, payload: JsonBody) =>
-    request<User>("/auth/me", {
+  updateProfile: async (token: string, payload: JsonBody) => {
+    requireSecureConnection();
+    return request<User>("/auth/me", {
       method: "PATCH",
       body: body(payload)
-    }, token),
+    }, token);
+  },
   exportAccount: (token: string) => request<unknown>("/account/export", {}, token),
   healthConsent: (token: string) => request<HealthConsentStatus>("/account/health-consent", {}, token),
   setHealthConsent: (token: string, consent: boolean) =>
@@ -156,11 +173,13 @@ export const api = {
       method: "PUT",
       body: body({ consent })
     }, token),
-  importAccount: (token: string, payload: JsonBody) =>
-    request<AccountImportResponse>("/account/import", {
+  importAccount: async (token: string, payload: JsonBody) => {
+    requireSecureConnection();
+    return request<AccountImportResponse>("/account/import", {
       method: "POST",
       body: body(payload)
-    }, token),
+    }, token);
+  },
   deleteAccount: (token: string, payload: JsonBody) =>
     request<void>("/account", {
       method: "DELETE",
@@ -294,11 +313,15 @@ export const api = {
       {},
       token
     ),
-  createHealthSample: (token: string, payload: JsonBody) =>
-    request<HealthSample>("/health/samples", {
+  createHealthSample: async (token: string, payload: JsonBody) => {
+    requireSecureConnection();
+    const content = body(payload);
+    return request<HealthSample>("/health/samples", {
       method: "POST",
-      body: body(payload)
-    }, token),
+      headers: { "Content-Digest": await contentDigest(content) },
+      body: content
+    }, token);
+  },
   syncHealthProvider: (token: string, providerId: string) =>
     request<SyncHealthResponse>("/health/sync", {
       method: "POST",

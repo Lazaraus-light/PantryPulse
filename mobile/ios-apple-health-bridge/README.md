@@ -68,7 +68,10 @@ The bridge uploads selected samples to:
 ```text
 POST /api/health/samples
 Authorization: Bearer <bridge token>
+Content-Digest: sha-256=:<base64 SHA-256 of the body>:
 ```
+
+The server checks the hash before it stores the sample. The bridge doesn't follow redirects, so health data and the token only go to the paired address.
 
 Payload shape:
 

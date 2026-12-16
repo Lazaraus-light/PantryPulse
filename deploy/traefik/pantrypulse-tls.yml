@@ -1,0 +1,16 @@
+# TLS settings for PantryPulse behind Traefik. Docker labels can't define these,
+# so Traefik reads them from a file:
+#
+# 1. Copy this file into the directory of Traefik's file provider
+#    (--providers.file.directory).
+# 2. Set TRAEFIK_TLS_OPTIONS=pantrypulse@file in PantryPulse's .env and run
+#    `docker compose up -d`.
+#
+# curvePreferences is left out on purpose. Current Traefik versions already
+# prefer the post-quantum X25519MLKEM768, and older ones (tested: 3.0 and 3.3)
+# don't know the name and would stop serving the site.
+
+tls:
+  options:
+    pantrypulse:
+      minVersion: VersionTLS13

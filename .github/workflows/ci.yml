@@ -95,6 +95,15 @@ jobs:
         run: ../../.github/scripts/setup-android-sdk.sh
       - run: ./gradlew --no-daemon testHealthconnectDebugUnitTest assembleHealthconnectDebug
 
+  https:
+    name: HTTPS settings
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t pantrypulse-frontend:tls-check frontend
+      - name: Post-quantum key exchange and TLS 1.3
+        run: .github/scripts/check-tls.sh pantrypulse-frontend:tls-check
+
   deploy-config:
     name: Compose and script checks
     runs-on: ubuntu-latest
