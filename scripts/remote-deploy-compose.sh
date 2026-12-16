@@ -80,14 +80,14 @@ check_health() {
 
   log "Checking local frontend/API health."
   for _ in $(seq 1 30); do
-    if curl -fsS http://127.0.0.1:3000/api/health/live >/dev/null 2>&1; then
-      curl -fsS http://127.0.0.1:3000/api/health/live
+    if curl -fsS "http://127.0.0.1:${PANTRYPULSE_HTTP_PORT}/api/health/live" >/dev/null 2>&1; then
+      curl -fsS "http://127.0.0.1:${PANTRYPULSE_HTTP_PORT}/api/health/live"
       return 0
     fi
     sleep 2
   done
 
-  die "Health check failed at http://127.0.0.1:3000/api/health/live"
+  die "Health check failed at http://127.0.0.1:${PANTRYPULSE_HTTP_PORT}/api/health/live"
 }
 
 require_commands

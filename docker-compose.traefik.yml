@@ -11,7 +11,7 @@
 #
 # Set PANTRYPULSE_BIND=127.0.0.1 PANTRYPULSE_HTTP_PORT=3000
 # PANTRYPULSE_HTTPS_PORT=3443 so the published ports don't clash with Traefik
-# (scripts/remote-deploy-compose.sh does this).
+# (the setup scripts and scripts/remote-deploy-compose.sh do this).
 
 services:
   init:

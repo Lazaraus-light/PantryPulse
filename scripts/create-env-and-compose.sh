@@ -206,6 +206,35 @@ set_if_placeholder() {
   done
 }
 
+# True when this project already has a database volume. Its encryption key and
+# password must then stay as they are, even if they are placeholder values:
+# new ones would make the existing data unreadable.
+database_exists() {
+  have docker || return 1
+  local project
+  # Only the base file: the Traefik variant fails to load while secrets are missing.
+  project="$(cd "$PROJECT_ROOT" && compose -f docker-compose.yml config 2>/dev/null | sed -n 's/^name: //p' | head -n 1)"
+  [[ -n "$project" ]] || die "Could not read docker-compose.yml, so it is unknown whether a database already exists."
+  [[ -n "$(docker volume ls -q \
+    --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.volume=postgres_data" 2>/dev/null)" ]]
+}
+
+# Saves the compose variant in the env file, so later `docker compose` commands
+# use it too. Older env files have no COMPOSE_FILE: back then Traefik support was
+# part of docker-compose.yml, so those installs keep the Traefik variant.
+select_compose_files() {
+  local variant=build
+  if [[ -n "$(get_env_value COMPOSE_FILE)" ]]; then
+    return 0
+  fi
+  if [[ "$HOST_SUPPLIED" == true || -n "$(get_env_value LOCAL_FRONTEND_PORT)" ]]; then
+    variant=traefik
+  fi
+  log "Using docker-compose.yml with docker-compose.$variant.yml (saved as COMPOSE_FILE)."
+  set_env_value COMPOSE_FILE "docker-compose.yml:docker-compose.$variant.yml"
+}
+
 needs_placeholder_update() {
   local key="$1"
   shift
@@ -242,12 +271,20 @@ create_or_populate_env() {
     set_if_missing APP_MODE "$APP_MODE_VALUE"
   fi
 
+  local keep_database_secrets=false
+  if database_exists; then
+    keep_database_secrets=true
+    if [[ -z "$(get_env_value DATA_ENCRYPTION_KEY)" || -z "$(get_env_value POSTGRES_PASSWORD)" ]]; then
+      die "A database already exists, but $ENV_FILE has no DATA_ENCRYPTION_KEY or POSTGRES_PASSWORD. Add the values that database was created with; see 'Upgrading' in DOCKER.md."
+    fi
+  fi
+
   set_if_missing POSTGRES_DB pantrypulse
   set_if_missing POSTGRES_USER pantrypulse
 
   local postgres_password postgres_user postgres_db database_url
   postgres_password="$(get_env_value POSTGRES_PASSWORD)"
-  if [[ -z "$postgres_password" || "$postgres_password" == "pantrypulse" ]]; then
+  if [[ "$keep_database_secrets" == false && ( -z "$postgres_password" || "$postgres_password" == "pantrypulse" ) ]]; then
     postgres_password="$(random_hex 24)"
     set_env_value POSTGRES_PASSWORD "$postgres_password"
   fi
@@ -261,7 +298,11 @@ create_or_populate_env() {
     set_env_value JWT_SECRET "$(random_hex 32)"
   fi
   if needs_placeholder_update DATA_ENCRYPTION_KEY "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; then
-    set_env_value DATA_ENCRYPTION_KEY "$(random_base64 32)"
+    if [[ "$keep_database_secrets" == true ]]; then
+      warn "The existing database uses the placeholder encryption key, so it was kept. Its data is not protected; see 'Upgrading' in DOCKER.md."
+    else
+      set_env_value DATA_ENCRYPTION_KEY "$(random_base64 32)"
+    fi
   fi
   if needs_placeholder_update ALTCHA_HMAC_SECRET; then
     set_env_value ALTCHA_HMAC_SECRET "$(random_hex 32)"
@@ -304,8 +345,13 @@ create_or_populate_env() {
   set_if_missing AI_PROVIDER_ENDPOINT ""
   set_if_missing VITE_API_BASE_URL /api
 
-  set_if_missing LOCAL_FRONTEND_BIND 127.0.0.1
-  set_if_missing LOCAL_FRONTEND_PORT 3000
+  select_compose_files
+  local old_bind old_port
+  old_bind="$(get_env_value LOCAL_FRONTEND_BIND)"
+  old_port="$(get_env_value LOCAL_FRONTEND_PORT)"
+  set_if_missing PANTRYPULSE_BIND "${old_bind:-127.0.0.1}"
+  set_if_missing PANTRYPULSE_HTTP_PORT "${old_port:-3000}"
+  set_if_missing PANTRYPULSE_HTTPS_PORT 3443
   set_if_missing TRAEFIK_CERTRESOLVER letsencrypt
 
   if [[ "$HOST_SUPPLIED" == true ]]; then
@@ -350,7 +396,7 @@ check_health() {
 
   log "Checking backend API proxy and frontend health."
   local local_port
-  local_port="$(get_env_value LOCAL_FRONTEND_PORT)"
+  local_port="$(get_env_value PANTRYPULSE_HTTP_PORT)"
   [[ -n "$local_port" ]] || local_port=3000
 
   for _ in $(seq 1 30); do
@@ -366,7 +412,7 @@ check_health() {
 
 print_urls() {
   local local_port traefik_host
-  local_port="$(get_env_value LOCAL_FRONTEND_PORT)"
+  local_port="$(get_env_value PANTRYPULSE_HTTP_PORT)"
   [[ -n "$local_port" ]] || local_port=3000
   traefik_host="$(get_env_value TRAEFIK_HOST)"
 

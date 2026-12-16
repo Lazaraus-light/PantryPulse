@@ -104,7 +104,34 @@ docker compose up -d
 
 For public HTTPS behind Traefik, attach Traefik to the external Docker network named `traefik` and add `-f docker-compose.traefik.yml`. Its labels route `https://$TRAEFIK_HOST/api` to the backend container on port `8080` and all other `https://$TRAEFIK_HOST` traffic to the frontend container on port `80`. Publish the frontend on localhost only (`PANTRYPULSE_BIND=127.0.0.1 PANTRYPULSE_HTTP_PORT=3000 PANTRYPULSE_HTTPS_PORT=3443`) so it doesn't clash with Traefik.
 
-The older installer scripts ([scripts/deploy-docker.sh](scripts/deploy-docker.sh), [scripts/create-env-and-compose.sh](scripts/create-env-and-compose.sh) and the Windows variants) predate the zero-config stack. They still prepare a `.env`, but they no longer select a compose variant, so they are candidates for removal.
+The setup scripts ([scripts/deploy-docker.sh](scripts/deploy-docker.sh), [scripts/create-env-and-compose.sh](scripts/create-env-and-compose.sh) and the Windows variants) prepare a `.env` and save the compose variant in it as `COMPOSE_FILE`: Traefik when you give a host name, otherwise build from source. Plain `docker compose` commands then use the same variant.
+
+## Upgrading
+
+Back up the database and its encryption key first (see [Backups](DEPLOYMENT.md#backups)). Then get the new version and start it the way you did before. Database changes are applied automatically at startup, and accounts and data are kept.
+
+| Your server | What happens |
+| --- | --- |
+| Set up with a `.env` file | It keeps its secrets, ports and bind address. The old names `LOCAL_FRONTEND_BIND` and `LOCAL_FRONTEND_PORT` still work. HTTPS is added on port 3443. |
+| Behind Traefik | Run the setup script you used before. Traefik support moved to `docker-compose.traefik.yml`, and the script adds it to `.env` as `COMPOSE_FILE`. If you don't use the scripts, for example in Portainer, add `COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml` yourself. |
+| Set up before 19 June 2026 without a `.env` file | Startup stops with "DATA_ENCRYPTION_KEY is missing" and the data is left untouched. Follow the steps below. |
+
+Users who already have health data are asked for consent before they can see it again. Nothing is deleted while they decide.
+
+### Servers set up without a `.env` file
+
+Versions before 19 June 2026 used built-in values when no `.env` file existed. To open that data, create `.env` next to `docker-compose.yml` with those values:
+
+```sh
+APP_MODE=local
+POSTGRES_PASSWORD=pantrypulse
+DATA_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+PANTRYPULSE_BIND=127.0.0.1
+PANTRYPULSE_HTTP_PORT=3000
+PANTRYPULSE_HTTPS_PORT=3443
+```
+
+This key is public, so it does not protect the data. Use this only to get back in: export each account under Settings > Data, then import the exports into a new installation with generated secrets.
 
 For k3s/Kubernetes, use the same backend and frontend images but apply the manifests in [deploy/k3s](deploy/k3s/README.md). TLS terminates at Traefik and forwards plain HTTP to the backend and frontend services.
 

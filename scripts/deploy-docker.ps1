@@ -259,10 +259,46 @@ function Set-EnvValue {
   [System.IO.File]::WriteAllLines($Path, [string[]]$updated, $encoding)
 }
 
+function Get-EnvValue {
+  param(
+    [string]$Path,
+    [string]$Key
+  )
+
+  foreach ($line in (Get-Content -Path $Path)) {
+    if ($line.StartsWith("$Key=")) {
+      return $line.Substring($Key.Length + 1)
+    }
+  }
+  return ""
+}
+
+# Writes COMPOSE_FILE to .env, so later plain `docker compose` commands use the
+# same variant. Older .env files have no COMPOSE_FILE: back then Traefik support
+# was part of docker-compose.yml, so those installs keep the Traefik variant.
+function Select-ComposeFiles {
+  param(
+    [string]$Path,
+    [string]$Variant
+  )
+
+  if (-not [string]::IsNullOrEmpty((Get-EnvValue $Path "COMPOSE_FILE"))) {
+    return
+  }
+  Write-Step "Using docker-compose.yml with docker-compose.$Variant.yml (saved as COMPOSE_FILE in .env)."
+  $separator = [System.IO.Path]::PathSeparator
+  Set-EnvValue $Path "COMPOSE_FILE" "docker-compose.yml${separator}docker-compose.$Variant.yml"
+}
+
 function Prepare-Env {
   $envFile = Join-Path $ProjectDir ".env"
   if (Test-Path $envFile) {
     Write-Step "Using existing .env. Existing secrets were not changed."
+    if (-not [string]::IsNullOrEmpty((Get-EnvValue $envFile "LOCAL_FRONTEND_PORT"))) {
+      Select-ComposeFiles $envFile "traefik"
+    } else {
+      Select-ComposeFiles $envFile "build"
+    }
     return
   }
 
@@ -275,8 +311,10 @@ function Prepare-Env {
   $altchaSecret = New-HexSecret 32
   $altchaKey = New-HexSecret 32
   $publicHost = $HostName
+  $variant = "traefik"
   if ([string]::IsNullOrWhiteSpace($publicHost) -or ($publicHost -eq "_")) {
     $publicHost = "pantrypulse.gramzon.no"
+    $variant = "build"
   }
 
   Set-EnvValue $envFile "APP_MODE" "production"
@@ -288,11 +326,13 @@ function Prepare-Env {
   Set-EnvValue $envFile "ALTCHA_HMAC_KEY_SECRET" $altchaKey
   Set-EnvValue $envFile "ALLOW_PUBLIC_REGISTRATION" "false"
   Set-EnvValue $envFile "REGISTRATION_MODE" "first_user_then_invite"
-  Set-EnvValue $envFile "LOCAL_FRONTEND_BIND" "127.0.0.1"
-  Set-EnvValue $envFile "LOCAL_FRONTEND_PORT" "3000"
+  Set-EnvValue $envFile "PANTRYPULSE_BIND" "127.0.0.1"
+  Set-EnvValue $envFile "PANTRYPULSE_HTTP_PORT" "3000"
+  Set-EnvValue $envFile "PANTRYPULSE_HTTPS_PORT" "3443"
   Set-EnvValue $envFile "NGINX_SERVER_NAME" $publicHost
   Set-EnvValue $envFile "TRAEFIK_HOST" $publicHost
   Set-EnvValue $envFile "TRAEFIK_CERTRESOLVER" "letsencrypt"
+  Select-ComposeFiles $envFile $variant
 
   Write-Warn "Back up $envFile and DATA_ENCRYPTION_KEY. Losing DATA_ENCRYPTION_KEY makes encrypted data unrecoverable."
 }
@@ -314,27 +354,43 @@ function Deploy-Stack {
   }
 }
 
+# The address the frontend is published on, whichever variable set it.
+function Get-LocalUrl {
+  Push-Location $ProjectDir
+  try {
+    $published = & docker compose port frontend 80 2>$null | Select-Object -First 1
+  } finally {
+    Pop-Location
+  }
+  $port = "3000"
+  if ($published -match ":(\d+)$") {
+    $port = $Matches[1]
+  }
+  return "http://127.0.0.1:$port"
+}
+
 function Check-Health {
-  Write-Step "Checking backend API proxy and frontend health."
+  $url = Get-LocalUrl
+  Write-Step "Checking backend API proxy and frontend health at $url."
   if (-not (Test-Command curl.exe)) {
     Write-Warn "curl.exe is unavailable; skipping HTTP health checks."
     return
   }
 
   for ($i = 0; $i -lt 30; $i++) {
-    & curl.exe -fsS http://127.0.0.1:3000/api/health/live *> $null
+    & curl.exe -fsS "$url/api/health/live" *> $null
     if ($LASTEXITCODE -eq 0) {
       break
     }
     Start-Sleep -Seconds 2
   }
 
-  & curl.exe -fsS http://127.0.0.1:3000/api/health/live *> $null
+  & curl.exe -fsS "$url/api/health/live" *> $null
   if ($LASTEXITCODE -ne 0) {
     Write-Warn "Backend API proxy health check failed."
   }
 
-  & curl.exe -fsS http://127.0.0.1:3000/ *> $null
+  & curl.exe -fsS "$url/" *> $null
   if ($LASTEXITCODE -ne 0) {
     Write-Warn "Frontend HTTP check failed."
   }
@@ -350,5 +406,6 @@ Deploy-Stack
 Check-Health
 
 Write-Step "PantryPulse deploy finished."
-Write-Host "Frontend: http://localhost:3000"
-Write-Host "API:      http://localhost:3000/api"
+$localUrl = Get-LocalUrl
+Write-Host "Frontend: $localUrl"
+Write-Host "API:      $localUrl/api"

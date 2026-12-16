@@ -49,7 +49,7 @@ ensure_secret() {
     return 0
   fi
   if [ "$stateful" = "stateful" ] && database_exists; then
-    die "$name is missing but a database already exists. Restore the pantrypulse secrets volume from your backup, or provide $name in .env. Refusing to generate a new value because existing data would become unreadable."
+    die "$name is missing but a database already exists. Restore the pantrypulse secrets volume from your backup, or provide $name in .env. Refusing to generate a new value because existing data would become unreadable. If this server was set up before 19 June 2026 without a .env file, it used built-in values: see 'Upgrading' in DOCKER.md."
   fi
 
   value="$($generator)"

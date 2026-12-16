@@ -88,10 +88,12 @@ The encryption migration intentionally refuses to run if plaintext rows already 
 
 ## Services
 
-- Frontend: `http://localhost:3000`
-- Backend API locally through the frontend fallback proxy: `http://localhost:3000/api`
-- OpenAPI JSON locally through the frontend fallback proxy: `http://localhost:3000/api/docs/openapi.json`
+- Frontend: `https://<this-computer's-ip>`, reachable from your local network
+- Backend API: the same address followed by `/api`
+- OpenAPI JSON: the same address followed by `/api/docs/openapi.json`
 - PostgreSQL: internal Docker service `postgres`
+
+The setup scripts in `scripts/` publish the app on this computer only, at `http://localhost:3000` and `https://localhost:3443`. To upgrade an existing server, see [Upgrading](DOCKER.md#upgrading).
 
 ## Local Development
 

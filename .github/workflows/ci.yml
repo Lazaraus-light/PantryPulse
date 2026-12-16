@@ -31,18 +31,30 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      PANTRYPULSE_TEST_DATABASE_URL: postgres://pantrypulse:pantrypulse@localhost:5432/pantrypulse_test
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: |
+          # GitHub's images include rustup, Gitea's runner image does not.
+          if ! command -v rustup > /dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
+      - name: Find the test database
+        run: |
+          # Gitea runs jobs in a container, where the service is reached by name.
+          host=localhost
+          if getent hosts postgres > /dev/null; then host=postgres; fi
+          echo "PANTRYPULSE_TEST_DATABASE_URL=postgres://pantrypulse:pantrypulse@$host:5432/pantrypulse_test" >> "$GITHUB_ENV"
       - run: cargo test --locked
 
   frontend:
@@ -79,6 +91,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      - name: Set up the Android SDK
+        run: ../../.github/scripts/setup-android-sdk.sh
       - run: ./gradlew --no-daemon testHealthconnectDebugUnitTest assembleHealthconnectDebug
 
   deploy-config:
@@ -97,5 +111,14 @@ jobs:
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.build.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.traefik.yml config -q
+      - name: Old .env files keep their port and stay on localhost
+        run: |
+          printf 'LOCAL_FRONTEND_BIND=127.0.0.1\nLOCAL_FRONTEND_PORT=3000\n' > "$RUNNER_TEMP/old.env"
+          ports="$(docker compose --env-file "$RUNNER_TEMP/old.env" -f docker-compose.yml config --format json \
+            | jq -r '[.services.frontend.ports[] | "\(.host_ip):\(.published)"] | join(" ")')"
+          echo "$ports"
+          test "$ports" = "127.0.0.1:3000 127.0.0.1:3443"
       - name: Shellcheck container scripts
-        run: shellcheck -s sh backend/docker/*.sh frontend/docker/*.envsh
+        run: |
+          shellcheck -s sh backend/docker/*.sh frontend/docker/*.envsh
+          shellcheck .github/scripts/*.sh
