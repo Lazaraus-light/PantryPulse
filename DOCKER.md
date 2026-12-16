@@ -127,6 +127,8 @@ Back up the database and its encryption key first (see [Backups](DEPLOYMENT.md#b
 | Behind Traefik | Run the setup script you used before. Traefik support moved to `docker-compose.traefik.yml`, and the script adds it to `.env` as `COMPOSE_FILE`. If you don't use the scripts, for example in Portainer, add `COMPOSE_FILE=docker-compose.yml:docker-compose.traefik.yml` yourself. |
 | Set up before 19 June 2026 without a `.env` file, or with the placeholder `DATA_ENCRYPTION_KEY` | It used a public key that does not protect the data. `init` generates a new one into the `pantrypulse_secrets` volume and the backend moves the data to it. Back up that volume from now on. |
 
+HTTPS now requires TLS 1.3. Android 10, iOS 12.2 and browsers from 2020 or later support it. The certificate key stays the same, so phones that are already connected keep working. The web app no longer sends health data over plain HTTP, so with `PANTRYPULSE_TLS=off` it needs a proxy with HTTPS in front.
+
 The first start after upgrading from a version without per-user keys re-encrypts all stored data before the server answers. This takes seconds for a household (about half a minute for 200,000 records) and needs no configuration. If it is interrupted, it continues at the next start. If `DATA_ENCRYPTION_KEY` doesn't match the data, the backend stops with an error and changes nothing.
 
 Get the new `docker-compose.yml` as well, not only the new images. Without its `pantrypulse_erasures` volume the server works, but restoring an old backup can bring deleted accounts back. The backend log warns about this.

@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     audit::write_audit_log,
     auth::{find_user_by_id, AuthenticatedUser, UserDto},
+    content_digest::VerifiedJson,
     crypto::KeyScope,
     error::{AppError, ErrorResponse},
     health::providers::{
@@ -487,6 +488,7 @@ pub async fn health_trends(
     post,
     path = "/api/health/samples",
     tag = "health",
+    params(("Content-Digest" = Option<String>, Header, description = "SHA-256 of the request body (RFC 9530), for example `sha-256=:<base64>:`. A mismatch is rejected with 400.")),
     request_body = CreateHealthSampleRequest,
     responses((status = 200, body = HealthSampleDto), (status = 400, body = ErrorResponse), (status = 401, body = ErrorResponse), (status = 429, body = ErrorResponse)),
     security(("bearer_auth" = []))
@@ -494,7 +496,7 @@ pub async fn health_trends(
 pub async fn create_sample(
     State(state): State<AppState>,
     writer: HealthSampleWriter,
-    Json(payload): Json<CreateHealthSampleRequest>,
+    VerifiedJson(payload): VerifiedJson<CreateHealthSampleRequest>,
 ) -> Result<Json<HealthSampleDto>, AppError> {
     crate::health_consent::require_health_consent(&state, writer.user.id).await?;
     let sample_scope = if writer.bridge_provider_id.is_some() {
@@ -1144,7 +1146,10 @@ fn generate_bridge_token() -> String {
 
 #[cfg(test)]
 mod tests {
-    use axum::{extract::FromRequestParts, http::Request};
+    use axum::{body::Body, extract::FromRequestParts, http::Request};
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
 
     use super::*;
     use crate::{
@@ -1292,7 +1297,7 @@ mod tests {
         let wrong_provider = create_sample(
             State(state.clone()),
             writer,
-            Json(CreateHealthSampleRequest {
+            VerifiedJson(CreateHealthSampleRequest {
                 provider_id: Some("garmin".to_string()),
                 source_sample_id: Some(format!("wrong-provider-{}", Uuid::new_v4())),
                 kind: "steps".to_string(),
@@ -1311,7 +1316,7 @@ mod tests {
         let sample = create_sample(
             State(state.clone()),
             writer,
-            Json(CreateHealthSampleRequest {
+            VerifiedJson(CreateHealthSampleRequest {
                 provider_id: Some("samsung_health".to_string()),
                 source_sample_id: Some(format!("samsung-health-{}", Uuid::new_v4())),
                 kind: "steps".to_string(),
@@ -1368,14 +1373,14 @@ mod tests {
         };
 
         let writer = bridge_writer_from_token(&state, &response.token).await;
-        let first = create_sample(State(state.clone()), writer, Json(request(1200.0, Some(true))))
+        let first = create_sample(State(state.clone()), writer, VerifiedJson(request(1200.0, Some(true))))
             .await
             .expect("first daily total should be stored")
             .0;
         assert_eq!(first.value, 1200.0);
 
         let writer = bridge_writer_from_token(&state, &response.token).await;
-        let updated = create_sample(State(state.clone()), writer, Json(request(4800.0, Some(true))))
+        let updated = create_sample(State(state.clone()), writer, VerifiedJson(request(4800.0, Some(true))))
             .await
             .expect("later daily total should replace the earlier one")
             .0;
@@ -1383,7 +1388,7 @@ mod tests {
         assert_eq!(updated.value, 4800.0);
 
         let writer = bridge_writer_from_token(&state, &response.token).await;
-        let duplicate = create_sample(State(state.clone()), writer, Json(request(9999.0, None)))
+        let duplicate = create_sample(State(state.clone()), writer, VerifiedJson(request(9999.0, None)))
             .await
             .expect_err("without replace_existing a duplicate is still rejected");
         assert_eq!(duplicate.status, StatusCode::CONFLICT);
@@ -1462,6 +1467,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sample_that_does_not_match_its_hash_is_not_stored() {
+        let Some(state) = integration_state().await else {
+            return;
+        };
+        let user = insert_test_user(&state).await;
+        let token = create_bridge_token(
+            State(state.clone()),
+            AuthenticatedUser { user: user.clone().into() },
+            Json(CreateHealthBridgeTokenRequest {
+                provider_id: Some("apple_health".to_string()),
+                label: None,
+                expires_in_days: None,
+            }),
+        )
+        .await
+        .expect("bridge token should be created")
+        .0
+        .token;
+
+        let sent = r#"{"kind":"steps","value":7420,"unit":"count"}"#;
+        let digest = format!("sha-256=:{}:", STANDARD.encode(Sha256::digest(sent)));
+        for (received, status, stored) in [
+            (r#"{"kind":"steps","value":9420,"unit":"count"}"#, StatusCode::BAD_REQUEST, 0),
+            (sent, StatusCode::OK, 1),
+        ] {
+            let request = Request::post("/samples")
+                .header(AUTHORIZATION, format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .header("content-digest", &digest)
+                .body(Body::from(received))
+                .expect("request should build");
+            let response = router().with_state(state.clone()).oneshot(request).await.expect("router should answer");
+            assert_eq!(response.status(), status);
+            assert_eq!(sample_count(&state, user.id).await, stored);
+        }
+
+        delete_test_user(&state, user.id).await;
+    }
+
+    #[tokio::test]
     async fn health_data_cannot_be_registered_without_consent() {
         let Some(state) = integration_state().await else {
             return;
@@ -1469,7 +1514,7 @@ mod tests {
         let user = insert_test_user(&state).await;
         crate::health_consent::set_consent(&state, user.id, false).await.unwrap();
 
-        let refused = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(500.0)))
+        let refused = create_sample(State(state.clone()), session_writer(&user), VerifiedJson(manual_sample(500.0)))
             .await
             .expect_err("samples are refused without consent");
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
@@ -1483,7 +1528,7 @@ mod tests {
         let status = crate::health_consent::set_consent(&state, user.id, true).await.unwrap();
         assert!(status.consent);
         assert!(status.purge_after.is_none(), "consenting again cancels the removal");
-        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(500.0)))
+        let _ = create_sample(State(state.clone()), session_writer(&user), VerifiedJson(manual_sample(500.0)))
             .await
             .expect("samples are accepted after consent");
         assert_eq!(sample_count(&state, user.id).await, 1);
@@ -1510,7 +1555,7 @@ mod tests {
         .await
         .expect("bridge token should be created")
         .0;
-        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(1200.0)))
+        let _ = create_sample(State(state.clone()), session_writer(&user), VerifiedJson(manual_sample(1200.0)))
             .await
             .expect("sample should be stored");
         sqlx::query("UPDATE users SET health_data_purged_at = NULL WHERE id = $1")
@@ -1566,7 +1611,7 @@ mod tests {
             return;
         };
         let user = insert_test_user(&state).await;
-        let _ = create_sample(State(state.clone()), session_writer(&user), Json(manual_sample(800.0)))
+        let _ = create_sample(State(state.clone()), session_writer(&user), VerifiedJson(manual_sample(800.0)))
             .await
             .expect("sample should be stored");
         crate::health_consent::set_consent(&state, user.id, false).await.unwrap();

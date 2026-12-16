@@ -17,6 +17,7 @@ Report security problems privately through [GitHub's private vulnerability repor
 - Registration, login, ALTCHA challenge issuance, invitation-code validation, barcode lookup, OCR draft creation, AI draft creation, external recipe calls, health sample uploads, health provider sync, and account export/import are throttled with server-side rate-limit buckets stored as HMAC blind indexes rather than raw emails, IP addresses, tokens, barcode values, or provider request values.
 - CORS uses an explicit `CORS_ALLOWED_ORIGINS` allow-list; production deployments can leave it empty when browsers use same-origin Traefik routing.
 - The backend applies a global request body limit with `MAX_REQUEST_BODY_BYTES`, defaulting to 5 MiB.
+- Data is sent over TLS 1.3 with post-quantum key exchange, and health uploads are checked against a SHA-256 hash. See [Data In Motion](#data-in-motion).
 - Public TLS is expected to terminate at Traefik. The Docker Compose labels route `https://$TRAEFIK_HOST/api` directly to the backend service and all other host traffic to the frontend service. The k3s ingress follows the same path split.
 - The frontend nginx container serves HTTP behind Traefik, sends a Content Security Policy, serves `/.well-known/security.txt`, and keeps a local `/api` fallback proxy for `http://localhost:3000` testing.
 - GitHub Actions deployments read runtime secrets from GitHub repository secrets, write generated env files outside the checked-out repository on the target host, and run deployment from the public GitHub mirror checkout.
@@ -81,6 +82,37 @@ Report security problems privately through [GitHub's private vulnerability repor
 **Restored backups.** The backend keeps a record of erased users outside the database, in the `pantrypulse_erasures` volume. At startup, before it answers requests, it erases again every listed user that a backup brought back. The record holds one-way hashes of random user ids, so it doesn't show who the users were.
 
 **Limits.** The key table is rewritten after each deletion, so PostgreSQL's table file no longer contains the key. Traces can remain for a while in the write-ahead log and in free space on the disk. They are still protected with `DATA_ENCRYPTION_KEY`.
+
+## Data In Motion
+
+**Encryption.** Self-hosted servers accept only TLS 1.3. The key exchange is X25519MLKEM768, a hybrid of X25519 and the post-quantum ML-KEM-768, so traffic recorded today can't be decrypted later with a quantum computer. Clients without ML-KEM fall back to X25519 or a NIST curve, which protects against today's attackers only. They aren't refused, because that would lock out older phones.
+
+**No unencrypted uploads.** The web app refuses to send health samples, profile measurements and account imports over plain HTTP, except to a server on the same computer. The Android app and the iOS bridge accept only `https://` servers, and the iOS bridge doesn't follow redirects.
+
+**Hash.** The apps send a SHA-256 hash of each health sample upload in a `Content-Digest` header (RFC 9530). The backend compares it before it stores anything and rejects a mismatch. Uploads without a hash, from apps older than this version, are still accepted. A later version will require it, and the changelog will announce that one release ahead.
+
+**Tested key exchange** (2026-12-16, against the self-hosted frontend image):
+
+| Client | Result |
+| --- | --- |
+| Chrome 157, Chromium 159 | TLS 1.3, X25519MLKEM768 |
+| Firefox 159 | TLS 1.3, X25519MLKEM768 |
+| WebKit 27.2 (Safari's engine) | TLS 1.3, X25519MLKEM768 |
+| iOS bridge upload code, run on macOS 27.2 | TLS 1.3, X25519MLKEM768 |
+| iOS bridge on an iPhone | Not tested |
+| Android app | Not tested. Android 10, the oldest supported version, has TLS 1.3. |
+
+| Server | Result |
+| --- | --- |
+| Self-hosted frontend image | Prefers X25519MLKEM768 and refuses TLS 1.2. CI checks this. |
+| Traefik 3.7 and 2.11 (latest), and 3.5 in k3s, default settings | Prefer X25519MLKEM768 but still allow TLS 1.2. See [TLS And Reverse Proxy](DEPLOYMENT.md#tls-and-reverse-proxy) to refuse it. |
+| Traefik 3.0 and 3.3 | No post-quantum key exchange. Update Traefik. |
+
+**Limits.**
+
+- The hash detects damage and accidental changes. It doesn't stop an attacker who controls the TLS endpoint, because they can calculate a new one.
+- Certificates use classical signatures. A future quantum computer could forge one to impersonate a server, but not decrypt traffic recorded earlier.
+- Behind Traefik, requests travel as plain HTTP from Traefik to the containers. On one host they stay in Docker's internal network. If Traefik runs on another host, or k3s has several nodes, encrypt the network between them, for example with k3s's `--flannel-backend=wireguard-native`.
 
 ## Encrypted At Rest
 

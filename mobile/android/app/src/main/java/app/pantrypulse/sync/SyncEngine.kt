@@ -4,6 +4,7 @@ import android.content.Context
 import app.pantrypulse.health.HealthAvailability
 import app.pantrypulse.health.HealthSample
 import app.pantrypulse.health.HealthSources
+import app.pantrypulse.net.ContentDigest
 import app.pantrypulse.net.ServerConfig
 import app.pantrypulse.net.ServerHttp
 import app.pantrypulse.net.ServerStore
@@ -106,6 +107,7 @@ class SyncEngine(context: Context) {
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
+            setRequestProperty(ContentDigest.HEADER, ContentDigest.of(body))
         }
         return try {
             connection.outputStream.use { it.write(body) }

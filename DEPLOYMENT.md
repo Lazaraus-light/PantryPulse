@@ -296,6 +296,19 @@ TRAEFIK_CERTRESOLVER=letsencrypt
 
 Traefik must be attached to an external Docker network named `traefik`. The Compose labels pin `traefik.docker.network=traefik`, route `websecure` `/api` traffic for `TRAEFIK_HOST` to backend port `8080`, and route the remaining host traffic to frontend port `80`. The frontend container keeps a local `/api` fallback proxy so `http://localhost:3000` works without a local Traefik instance.
 
+### Post-quantum key exchange and TLS 1.3
+
+Current Traefik versions use post-quantum key exchange without any settings (tested: 3.7, 3.5 and 2.11.66). Versions 3.0 and 3.3 don't support it, so update those.
+
+Traefik still allows TLS 1.2, which has no post-quantum key exchange. To require TLS 1.3 for PantryPulse:
+
+1. Copy [deploy/traefik/pantrypulse-tls.yml](deploy/traefik/pantrypulse-tls.yml) into the directory of Traefik's file provider (`--providers.file.directory`).
+2. Set `TRAEFIK_TLS_OPTIONS=pantrypulse@file` in `.env` and run `docker compose up -d`.
+
+Keep this order. With options that Traefik doesn't know, the site is unreachable. To undo it, set `TRAEFIK_TLS_OPTIONS=default`.
+
+For k3s, see [TLS](deploy/k3s/README.md#tls).
+
 ## Raspberry Pi Notes
 
 The Dockerfiles use standard Debian/Alpine base images that support multi-architecture builds. For production Pi deployments, build on the target device or use Docker Buildx for the correct architecture.

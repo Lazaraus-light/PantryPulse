@@ -79,6 +79,8 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 
 Health samples are encrypted before storage. Daily health queries use a plaintext date bucket, then decrypt matching samples in the backend. Weight and body fat samples can be used by the frontend to call `PATCH /api/auth/me` and update profile metrics, but only after explicit user action.
 
+Send the SHA-256 hash of the request body with `POST /api/health/samples`, as `Content-Digest: sha-256=:<base64>:` (RFC 9530). If it doesn't match the body, the server answers `400` and stores nothing. The header is optional for now and will become required in a later version. Other algorithms are ignored.
+
 Supported sample kinds:
 
 - `steps`

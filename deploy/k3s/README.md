@@ -98,6 +98,18 @@ traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
 
 Change the cert resolver in the manifest or pass `--traefik-certresolver NAME` to the helper if your Traefik instance uses a different resolver.
 
+To require TLS 1.3, which the post-quantum key exchange needs, add the option first and then use it. With an option that doesn't exist, the site is unreachable.
+
+```sh
+kubectl apply -f deploy/k3s/tls13.yaml
+kubectl -n pantrypulse annotate ingress pantrypulse \
+  traefik.ingress.kubernetes.io/router.tls.options=pantrypulse-tls13@kubernetescrd
+```
+
+Applying the manifest again keeps this setting. With another namespace, change it in `tls13.yaml` and in the option name (`<namespace>-tls13@kubernetescrd`). To undo it, run the `annotate` command with `traefik.ingress.kubernetes.io/router.tls.options-`.
+
+Traffic between the nodes of a k3s cluster is not encrypted by default. With more than one node, start k3s with `--flannel-backend=wireguard-native`.
+
 The manifest mounts an nginx template into the frontend container so the frontend serves HTTP behind Traefik and still supports local frontend port-forward testing.
 
 ## Deploy
