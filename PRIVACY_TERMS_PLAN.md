@@ -15,7 +15,8 @@ The privacy policy and terms apply **only to the public instance at `pantrypulse
 | Scope | Documents cover `pantrypulse.gramzon.no` only; self-hosters publish their own (see Scope). |
 | Health-data consent | Using `pantrypulse.gramzon.no` requires consenting to the processing of health data. Consent is part of signing up: a required, unticked checkbox, separate from accepting the terms (see section 1). |
 | Minimum age | 18+. |
-| Erasure | Audit-log entries about a deleted account are scrubbed automatically 48 hours after deletion. |
+| Erasure | Deleting an account deletes its key at once, so its data can't be read. Audit-log entries about it are scrubbed after 48 hours. The unreadable rows are deleted within 32 days. |
+| Backups | The keys in backups are kept for 30 days. After that, a deleted account can't be read from any backup. |
 | TheMealDB | The public instance gets a production key as the `THEMEALDB_API_KEY` GitHub Actions secret before leaving beta; the deploy workflow already passes this secret through. Self-hosters bring their own key. |
 
 ## 1. Why this matters for PantryPulse
@@ -45,9 +46,9 @@ The privacy policy and terms apply **only to the public instance at `pantrypulse
 ## 3. Gaps to close before publishing
 
 1. **Audit log retention.** Add a cleanup job, for example 180 days for security events, and document the period.
-2. **Erasure completeness.** Account deletion sets `audit_logs.actor_user_id` to NULL, but the JSON `metadata` still holds the user ID and the email blind index. Add a background job that deletes or scrubs those rows **48 hours after the account is deleted**. Record the deleted user ID and deletion time in a small `account_deletions` table so the job knows what to scrub, and remove that record once the scrub has run. The 48 hours leave time to investigate abuse, such as an account deleted right after an attack.
+2. **Erasure completeness.** Done (`erasure.rs`). The user's key is deleted at once. After 48 hours, the user's id and email blind indexes are removed from `audit_logs`; the 48 hours leave time to investigate abuse, such as an account deleted right after an attack. The remaining rows are deleted by a job that runs every 30 days. See [Account Deletion](SECURITY.md#account-deletion).
 3. **Container log retention.** Done for the self-hosting compose file. The public host's Docker daemon or Traefik logs also need rotation configured (`max-size`/`max-file`).
-4. **Backups.** Decide and document the backup retention period. Deleted accounts persist in backups until they expire, and the privacy policy must say so.
+4. **Backups (decided: 30 days for keys).** `scripts/backup.sh` keeps keys in separate files and deletes them after 30 days. The public host still needs a schedule for it, and its volume or VM snapshots need the same limit. The privacy policy must say that a deleted account stays in backups, protected by its key, for up to 30 days.
 5. **Consent records.** Health-data consent is implemented: `users.health_data_consent` with `health_data_consent_updated_at`, required for registering or viewing health data and body measurements. Withdrawal shows that registered data must be removed and deletes it after 48 hours (`health_consent.rs`). Still missing: recording which terms and privacy policy version a user accepted.
 6. **Minimum age (decided: 18+).** Add an "I am 18 or older" confirmation at sign-up and state the limit in the terms.
 7. **TheMealDB key (decided).** The public instance uses a production key from the GitHub Actions secret. For self-hosting, `docker-compose.yml` and `scripts/write-runtime-env.sh` currently default to the test key (`THEMEALDB_API_KEY=1`) with recipe search turned on, and the backend falls back to `1` when the key is empty. Change this so recipe search is off unless the operator sets their own key, and say so in the self-hosting docs.
@@ -63,7 +64,7 @@ Both documents open with the scope statement: they cover `pantrypulse.gramzon.no
 - Legal bases: the contract (Art. 6(1)(b)) for running the account; explicit consent given at sign-up (Art. 9(2)(a)) for health data and Health Connect sync; legitimate interest (Art. 6(1)(f)) for security logging and abuse prevention.
 - Recipients and processors: the hosting provider if not self-run, Open Food Facts and TheMealDB (receiving only barcodes and search terms, from the server), the optional AI endpoint, and no advertisers. Link to their terms (section 1) and to Health Connect's documentation for Android users.
 - International transfers: state whether any processor is outside the EEA.
-- Retention: the periods from section 3, including the 48-hour audit scrub and the backup period.
+- Retention: the periods from section 3, including the deletion timeline in [SECURITY.md](SECURITY.md#account-deletion).
 - Security measures, in plain language: encryption at rest, invite-only registration, rate limiting, password hashing.
 - User rights: access, rectification, erasure, portability, restriction, objection, withdrawing consent (turn off health sync or delete the account), complaining to Datatilsynet. Point to the in-app export and delete features.
 - Breach notification: notify Datatilsynet within 72 hours and affected users without undue delay when there is high risk.
@@ -93,13 +94,13 @@ Both documents open with the scope statement: they cover `pantrypulse.gramzon.no
 | Consent | Registration gets three required, unticked checkboxes: accept the terms and privacy policy; explicitly consent to health-data processing; confirm 18 or older. Store `policy_version`, `terms_version`, `health_consent_at` and `accepted_at` per user (new migration). |
 | Updates | When the version changes, show a blocking "updated terms" screen after login until the user accepts or exports and deletes. |
 | Health sync | Before turning on sync, the This phone panel checks that the health-data consent is on record. |
-| Retention jobs | Add the audit-log cleanup and the 48-hour deletion scrub from section 3 as background tasks next to the existing rate-limit cleanup. |
+| Retention jobs | Add the audit-log cleanup from section 3 as a background task next to the existing rate-limit cleanup. The 48-hour deletion scrub is done (`erasure.rs`). |
 | Third-party attribution | Show "Data from Open Food Facts (ODbL)" with a link wherever barcode results appear, and a TheMealDB credit on external recipe results. |
 | Security contact | Replace the placeholder `security.txt` contact (`pantrypulse.local`) in `nginx.conf` with the real contact, and point its `Policy` at the privacy page. |
 
 ## 6. Order of work
 
-1. Fill in the controller identity, contact email and backup retention period. The other decisions are recorded above.
+1. Fill in the controller identity and contact email. The other decisions are recorded above.
 2. Close the gaps in section 3 (code and host configuration).
 3. Draft both documents from section 4 and get them legally reviewed.
 4. Build the pages, config, links and consent records from section 5.

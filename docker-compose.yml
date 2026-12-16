@@ -10,8 +10,9 @@
 # the database password, encryption key, and other secrets into the
 # `pantrypulse_secrets` volume, plus a self-signed HTTPS certificate.
 #
-# BACK UP the `pantrypulse_secrets` volume together with your database.
-# Without the encryption key in it, a database backup cannot be read.
+# BACK UP the database with scripts/backup.sh, and the `pantrypulse_secrets`
+# volume separately. Without the encryption key in it, a database backup cannot
+# be read.
 #
 # Optional: put overrides in a `.env` file next to this file, for example
 #   PANTRYPULSE_VERSION=1.2.0        pin a release instead of `latest`
@@ -58,6 +59,7 @@ services:
     volumes:
       - pantrypulse_secrets:/secrets
       - pantrypulse_tls:/tls
+      - pantrypulse_erasures:/erasures
       - postgres_data:/pgdata:ro
 
   postgres:
@@ -140,6 +142,8 @@ services:
       ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS: ${ACCOUNT_IMPORT_RATE_LIMIT_ATTEMPTS:-5}
     volumes:
       - pantrypulse_secrets:/secrets:ro
+      # Which accounts were deleted, so a restored backup can't bring them back.
+      - pantrypulse_erasures:/erasures
     networks:
       - internal
     depends_on:
@@ -182,6 +186,7 @@ volumes:
   postgres_data:
   pantrypulse_secrets:
   pantrypulse_tls:
+  pantrypulse_erasures:
 
 networks:
   internal:

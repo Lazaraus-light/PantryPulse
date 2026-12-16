@@ -6,6 +6,7 @@
 #   Values supplied through the environment always win and are never written.
 # - Generates a self-signed TLS certificate for the frontend into /tls and
 #   publishes its public key pin (SPKI SHA-256) for the Android app.
+# - Lets the backend write to /erasures, the record of deleted accounts.
 #
 # Existing values are never replaced. If the database already exists but its
 # encryption key or password is missing, the script stops instead of
@@ -20,6 +21,7 @@ set -eu
 SECRETS_DIR="${PANTRYPULSE_SECRETS_DIR:-/secrets}"
 SECRETS_FILE="$SECRETS_DIR/pantrypulse.env"
 TLS_DIR="${PANTRYPULSE_TLS_DIR:-/tls}"
+ERASURES_DIR="${PANTRYPULSE_ERASURES_DIR:-/erasures}"
 PGDATA_CHECK="${PANTRYPULSE_PGDATA_CHECK:-/pgdata}"
 TLS_DAYS="${PANTRYPULSE_TLS_DAYS:-3650}"
 PLACEHOLDER_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
@@ -210,5 +212,11 @@ fi
 chown -R "$APP_UID:$APP_GID" "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 chmod 600 "$SECRETS_FILE"
+
+# Compose files from older versions don't have this volume.
+if [ -d "$ERASURES_DIR" ]; then
+  chown -R "$APP_UID:$APP_GID" "$ERASURES_DIR"
+  chmod 700 "$ERASURES_DIR"
+fi
 
 log "ready"

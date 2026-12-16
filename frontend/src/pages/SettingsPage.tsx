@@ -641,7 +641,10 @@ export function SettingsPage({
             <form className="form-grid danger-zone" onSubmit={deleteAccount}>
               <div className="inline-alert">
                 <AlertTriangle size={18} />
-                <span>Deleting your account removes your private PantryPulse data and cannot be undone.</span>
+                <span>
+                  Deleting your account makes your private data unreadable right away. This can't be undone, not even
+                  from a backup. Items you shared with a household stay with its other members.
+                </span>
               </div>
               <label>
                 Current password

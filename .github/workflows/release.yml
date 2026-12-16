@@ -3,8 +3,8 @@ name: Release
 # Push a tag like v0.2.0 (or v0.2.0-beta.1) to publish:
 # - multi-arch (amd64 + arm64) backend and frontend images to GHCR
 # - a signed Android APK (needs the ANDROID_* secrets, see mobile/android/README.md)
-# - a GitHub Release with the APK and the self-hosting docker-compose.yml
-#   (pinned to that version) attached
+# - a GitHub Release with the APK, the self-hosting docker-compose.yml (pinned
+#   to that version), backup.sh and restore.sh attached
 on:
   push:
     tags:
@@ -213,6 +213,7 @@ jobs:
             -e "s|\${PANTRYPULSE_REGISTRY:-ghcr.io/lazaraus-light}|\${PANTRYPULSE_REGISTRY:-$registry}|g" \
             docker-compose.yml > dist/docker-compose.yml
           grep -q "pantrypulse-backend:\${PANTRYPULSE_VERSION:-$version}" dist/docker-compose.yml
+          cp scripts/backup.sh scripts/restore.sh dist/
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Create release

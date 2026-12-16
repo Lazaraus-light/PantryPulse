@@ -48,7 +48,7 @@ pub enum KeyError {
     WrongRootKeyForOldData,
     #[error(
         "the data_keys table is missing keys that the stored data needs. Nothing was changed. \
-         Restore the whole database from a backup."
+         Restore the database together with its keys, see Backups in DEPLOYMENT.md."
     )]
     MissingKeys,
     #[error("the stored {0} key is damaged. Restore the whole database from a backup.")]
@@ -400,7 +400,8 @@ async fn create_owner_keys(crypto: &Crypto, connection: &mut PgConnection) -> Re
     let users: Vec<Uuid> = sqlx::query_scalar(
         r#"
         SELECT id FROM users
-        WHERE substring(profile_ciphertext FROM 1 FOR 6) = 'PPENC1'::bytea
+        WHERE erased_at IS NULL
+          AND substring(profile_ciphertext FROM 1 FOR 6) = 'PPENC1'::bytea
           AND NOT EXISTS (SELECT 1 FROM data_keys WHERE user_id = users.id)
         "#,
     )
@@ -582,6 +583,7 @@ mod tests {
         auth::{find_user_by_id, hash_password, AuthenticatedUser, UserDto},
         config::DEFAULT_DEV_DATA_ENCRYPTION_KEY as PLACEHOLDER_KEY,
         crypto::legacy,
+        erasure::{purge_erased_users, PurgeOutcome},
         test_support::{delete_test_user, insert_test_user, TestDatabase},
     };
 
@@ -829,6 +831,14 @@ mod tests {
         prepare(&state.crypto, &state.pool).await.unwrap();
         assert_rows_use_their_owners_keys(&state).await;
         assert_old_data_works(&state, &data).await;
+        let (users, with_key, erased): (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(k.id), count(u.erased_at) FROM users u LEFT JOIN data_keys k ON k.user_id = u.id",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!((users, with_key, erased), (2, 2, 0), "everyone has a key and nobody is marked as erased");
+        assert_eq!(purge_erased_users(&state, true).await.unwrap(), PurgeOutcome::NotDue);
 
         // The next start has nothing left to do and reads the same keys.
         let before = all_rows(&state.pool).await;
@@ -838,6 +848,23 @@ mod tests {
             assert!(old.2 == new.2, "{} was written again", new.0.table);
         }
         assert_old_data_works(&state, &data).await;
+        database.remove().await;
+    }
+
+    #[tokio::test]
+    async fn erased_users_are_not_removed_before_the_upgrade_is_done() {
+        let Some(database) = TestDatabase::create().await else { return };
+        insert_old_data(&database.pool, OLD_KEY).await;
+        let state = database.state(OLD_KEY, None);
+        sqlx::query("UPDATE maintenance_jobs SET last_run_at = now() - interval '31 days'")
+            .execute(&database.pool)
+            .await
+            .unwrap();
+        assert_eq!(purge_erased_users(&state, true).await.unwrap(), PurgeOutcome::Upgrading);
+
+        prepare(&state.crypto, &state.pool).await.unwrap();
+        let outcome = purge_erased_users(&state, true).await.unwrap();
+        assert_eq!(outcome, PurgeOutcome::Done { removed: 0, unexplained: vec![] });
         database.remove().await;
     }
 

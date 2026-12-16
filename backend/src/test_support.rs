@@ -152,6 +152,7 @@ pub fn test_config(database_url: &str) -> Config {
         account_export_rate_limit_attempts: 10,
         account_import_rate_limit_attempts: 5,
         run_migrations: false,
+        erasure_record_dir: "/nonexistent".to_string(),
         registration_mode: "open".to_string(),
         allow_public_registration: true,
         features: FeatureFlags {

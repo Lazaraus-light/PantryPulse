@@ -210,6 +210,19 @@ spec:
       port: 8080
       targetPort: http
 ---
+# Which accounts were deleted, so a restored backup can't bring them back.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backend-erasures
+  namespace: pantrypulse
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 16Mi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -230,6 +243,9 @@ spec:
         app.kubernetes.io/name: pantrypulse
         app.kubernetes.io/component: backend
     spec:
+      # The group the backend runs as, so it can write to the volume.
+      securityContext:
+        fsGroup: 10001
       containers:
         - name: backend
           image: ghcr.io/your-org/pantrypulse-backend:latest
@@ -305,6 +321,13 @@ spec:
               port: http
             initialDelaySeconds: 30
             periodSeconds: 20
+          volumeMounts:
+            - name: erasures
+              mountPath: /erasures
+      volumes:
+        - name: erasures
+          persistentVolumeClaim:
+            claimName: backend-erasures
 ---
 apiVersion: v1
 kind: Service

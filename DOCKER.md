@@ -14,7 +14,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [De
 
 - `init`: one-shot setup that runs before every start. It generates missing secrets into the `pantrypulse_secrets` volume and a self-signed TLS certificate into `pantrypulse_tls`, and it never replaces existing values. It refuses to start if the database exists but `DATA_ENCRYPTION_KEY` or `POSTGRES_PASSWORD` is missing.
 - `postgres`: PostgreSQL 16 with persistent volume `postgres_data`.
-- `backend`: Rust/Axum API, SQLx migrations, and OpenAPI JSON. Secrets come from the environment first, then from `pantrypulse_secrets`.
+- `backend`: Rust/Axum API, SQLx migrations, and OpenAPI JSON. Secrets come from the environment first, then from `pantrypulse_secrets`. The volume `pantrypulse_erasures` records which accounts were deleted, so a restored backup can't bring them back.
 - `frontend`: Nginx-served React build with the `/api` proxy. It serves HTTPS with the self-signed certificate when one is mounted (`PANTRYPULSE_TLS=auto`) and redirects HTTP to HTTPS. With `PANTRYPULSE_TLS=off` (Traefik, k3s) it serves plain HTTP only.
 
 The certificate key is kept when the certificate is renewed, so the public key pin (`/.well-known/pantrypulse-tls-pin`, also printed in `docker compose logs init`) stays stable for the Android app.
@@ -26,6 +26,16 @@ When a user withdraws consent to health data processing, their health data is de
 ```sh
 docker compose exec backend pantrypulse-entrypoint pantrypulse-backend purge-health-data
 ```
+
+## Deleted Accounts
+
+Deleting an account makes its data unreadable at once. Every 30 days, the backend deletes the unreadable rows that are left. To do that now, for accounts deleted more than 48 hours ago:
+
+```sh
+docker compose exec backend pantrypulse-entrypoint pantrypulse-backend purge-erased-users
+```
+
+See [Account Deletion](SECURITY.md#account-deletion).
 
 ## Self-Hosted Options
 
@@ -119,6 +129,8 @@ Back up the database and its encryption key first (see [Backups](DEPLOYMENT.md#b
 
 The first start after upgrading from a version without per-user keys re-encrypts all stored data before the server answers. This takes seconds for a household (about half a minute for 200,000 records) and needs no configuration. If it is interrupted, it continues at the next start. If `DATA_ENCRYPTION_KEY` doesn't match the data, the backend stops with an error and changes nothing.
 
+Get the new `docker-compose.yml` as well, not only the new images. Without its `pantrypulse_erasures` volume the server works, but restoring an old backup can bring deleted accounts back. The backend log warns about this.
+
 Older versions can't read the upgraded data. To go back, restore the backup you made before upgrading.
 
 Users who already have health data are asked for consent before they can see it again. Nothing is deleted while they decide.
@@ -135,7 +147,7 @@ PANTRYPULSE_HTTPS_PORT=3443
 
 `DATA_ENCRYPTION_KEY` protects the keys that encrypt the data, so it can be replaced without re-encrypting everything:
 
-1. Back up the database and the current key. The key is in `.env`, or in the `pantrypulse_secrets` volume: `docker compose exec backend cat /secrets/pantrypulse.env`.
+1. Back up the database and the current key, in different places. The key is in `.env`, or in the `pantrypulse_secrets` volume: `docker compose exec backend cat /secrets/pantrypulse.env`.
 2. In `.env`, set `DATA_ENCRYPTION_KEY_PREVIOUS` to the current key and `DATA_ENCRYPTION_KEY` to a new one from `openssl rand -base64 32`.
 3. Run `docker compose up -d`. The backend log says "stored keys now use the new DATA_ENCRYPTION_KEY".
 4. Remove `DATA_ENCRYPTION_KEY_PREVIOUS` from `.env`. Keep `DATA_ENCRYPTION_KEY` there.

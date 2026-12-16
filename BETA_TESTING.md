@@ -62,7 +62,7 @@ PantryPulse is privacy-first and self-hostable, but beta testers should still av
 
 For every invite-only test deployment:
 
-- Back up the PostgreSQL volume before destructive testing.
+- Run `scripts/backup.sh` before destructive testing.
 - Back up `DATA_ENCRYPTION_KEY` and `JWT_SECRET` outside the repository.
 - Ask testers to export their account data before account deletion or database reset testing.
 - Restore account exports only into the currently authenticated user's account.

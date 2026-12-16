@@ -61,9 +61,26 @@ Report security problems privately through [GitHub's private vulnerability repor
 
 **Payloads.** A payload is stored as `PPENC2`, the key id, a 24-byte nonce and the ciphertext. The key id and the type of record are authenticated. Data from older versions (`PPENC1`, encrypted directly with the root key) is re-encrypted at the first start of the new version. A root key that encrypted such data is kept, wrapped, as a `legacy` key, so phone-sync tokens from before the upgrade keep working until they expire.
 
-**Deletion.** Deleting an account deletes the user's key with it, and the key of any household left without members. Database backups made earlier still contain the wrapped key.
+**Deletion.** See [Account Deletion](#account-deletion).
 
 **Limits.** The server reads the data to do its work. Someone who has both the database and the root key, or who controls the running server, can read everything. Keep database backups and the root key in different places.
+
+## Account Deletion
+
+| When | What happens |
+| --- | --- |
+| At once | The user's key is deleted and the user is marked as erased, in one transaction. What is left in the database can't be decrypted. Sessions and phone-sync tokens stop working, and the password hash and email lookup value are cleared. Data that other keys protect is deleted: private foods, challenge check-ins, and the invitation the user accepted. |
+| After 48 hours | The user's id and email lookup values are removed from `audit_logs`. Until then they are kept to investigate abuse. |
+| Within 32 days | A job that runs every 30 days deletes the remaining rows, including plaintext dates and status fields. Accounts deleted less than 48 hours before a run wait for the next one. |
+| After 30 days | Backups made with `scripts/backup.sh` no longer contain the key. See [Deleted accounts in backups](DEPLOYMENT.md#deleted-accounts-in-backups). |
+
+**Households.** Pantry items, recipes and shopping lists shared with a household go to another member and stay readable through the household's key. A household without members is deleted with its key.
+
+**Safeguard.** The job deletes a user only if the key is gone and the user is marked as erased. A user without a key or marker points to damage. It is reported in the backend log and nothing is deleted.
+
+**Restored backups.** The backend keeps a record of erased users outside the database, in the `pantrypulse_erasures` volume. At startup, before it answers requests, it erases again every listed user that a backup brought back. The record holds one-way hashes of random user ids, so it doesn't show who the users were.
+
+**Limits.** The key table is rewritten after each deletion, so PostgreSQL's table file no longer contains the key. Traces can remain for a while in the write-ahead log and in free space on the disk. They are still protected with `DATA_ENCRYPTION_KEY`.
 
 ## Encrypted At Rest
 

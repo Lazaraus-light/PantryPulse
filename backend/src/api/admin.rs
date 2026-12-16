@@ -357,6 +357,7 @@ pub async fn list_users(
         SELECT id, profile_ciphertext, role, is_active, must_change_password,
                temporary_password_used_at, password_changed_at, created_at, updated_at
         FROM users
+        WHERE erased_at IS NULL
         ORDER BY created_at DESC
         LIMIT $1
         "#,
