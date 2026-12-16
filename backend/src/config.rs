@@ -35,6 +35,8 @@ pub struct Config {
     pub account_export_rate_limit_attempts: i64,
     pub account_import_rate_limit_attempts: i64,
     pub run_migrations: bool,
+    /// Where the record of erased accounts is kept, outside the database.
+    pub erasure_record_dir: String,
     pub registration_mode: String,
     pub allow_public_registration: bool,
     pub features: FeatureFlags,
@@ -122,6 +124,7 @@ impl Config {
                 5,
             )?,
             run_migrations: read_bool("RUN_MIGRATIONS", true),
+            erasure_record_dir: read_string("ERASURE_RECORD_DIR", "/erasures"),
             registration_mode: read_string("REGISTRATION_MODE", "first_user_then_invite"),
             allow_public_registration: read_bool("ALLOW_PUBLIC_REGISTRATION", false),
             features: FeatureFlags {

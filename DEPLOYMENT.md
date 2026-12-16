@@ -302,14 +302,42 @@ The Dockerfiles use standard Debian/Alpine base images that support multi-archit
 
 ## Backups
 
-The `postgres_data` volume contains application data. A basic backup can be created with:
+Run the backup script in the directory with `docker-compose.yml`, for example every night from cron:
 
 ```sh
-docker compose exec postgres pg_dump -U pantrypulse pantrypulse > pantrypulse.sql
+scripts/backup.sh
 ```
 
-Restore into a clean database with:
+If you only downloaded `docker-compose.yml`, download `backup.sh` and `restore.sh` from the same release into that folder and run them with `sh backup.sh`. On Windows, run them in WSL. They write to and read from `backups/`:
+
+| File | Contents | Kept |
+| --- | --- | --- |
+| `pantrypulse-*-data.sql.gz` | The database, without the keys of users and households | Until you delete it |
+| `pantrypulse-*-keys.txt` | Those keys, protected with `DATA_ENCRYPTION_KEY` | 30 days, then the script deletes it |
+| `erased-users` | Which accounts were deleted, as one-way hashes | Always |
+
+Also back up `DATA_ENCRYPTION_KEY`, but not in the same place. Without it, no backup can be read. It is in `.env`, or in the `pantrypulse_secrets` volume: `docker compose exec backend cat /secrets/pantrypulse.env`.
+
+### Deleted accounts in backups
+
+Deleting an account deletes its key, and a backup is readable only with the key. Key files are therefore kept for 30 days at most. You can keep data files as long as you like: an old data file can be restored with a newer key file, and accounts deleted in between stay unreadable.
+
+These copies contain the keys too. Keep them for 30 days at most:
+
+- copies of the key files, for example in off-site storage
+- a plain `pg_dump`, a copy of the `postgres_data` volume, and disk or VM snapshots
+- archived PostgreSQL write-ahead logs (WAL). PantryPulse doesn't turn archiving on. The database also keeps recent WAL in its own volume, where a deleted key can remain until PostgreSQL reuses the file.
+
+Backups from versions without a key per user (before December 2026) can be read in full with `DATA_ENCRYPTION_KEY`. Delete them within 30 days after upgrading.
+
+### Restore
 
 ```sh
-cat pantrypulse.sql | docker compose exec -T postgres psql -U pantrypulse pantrypulse
+scripts/restore.sh backups/pantrypulse-20261216T020000Z-data.sql.gz
 ```
+
+This replaces all data on the server. It uses the newest key file in the same directory; to use another one, add it as the second argument. The script also accepts a plain `pg_dump` file. If the restore fails, the database stays as it was.
+
+Accounts deleted after the backup was made are erased again before the server accepts logins. The server knows them from the `pantrypulse_erasures` volume and from `erased-users` in the backup directory. To restore on a new computer, first start PantryPulse there with the old `DATA_ENCRYPTION_KEY`, and copy the whole backup directory.
+
+If you restore the database in another way, restart the backend afterwards. Only then are deleted accounts erased again at once; otherwise it can take an hour.

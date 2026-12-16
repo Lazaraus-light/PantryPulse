@@ -62,7 +62,7 @@ Authenticated users can create invitation codes from Settings > Profile. Invitat
 
 `POST /api/account/import` accepts a previous `pantrypulse.account_export.v1` export and restores it to the currently authenticated account. Restored records receive new IDs, ownership is re-bound to the current user, embedded food/recipe/pantry/list relationships are remapped where possible, and bridge token secrets plus historical audit log references are skipped. Imports are rate-limited per authenticated user, covered by the global request body limit, and rejected if any import section contains more than 10,000 items or the total import contains more than 50,000 items.
 
-`DELETE /api/account` requires the current password and `confirmation: "DELETE"`. It removes the user account, cascades private user-owned records, deletes private local foods owned by the user, anonymizes retained shared records through foreign-key `SET NULL`, and removes households left with no members.
+`DELETE /api/account` requires the current password and `confirmation: "DELETE"`, and returns `204`. It deletes the user's key, so the user's data can't be decrypted, and ends all sessions and phone-sync tokens. The email address can be registered again. Items shared with a household go to another member; households left with no members are removed. The remaining rows are deleted later, see [Account Deletion](SECURITY.md#account-deletion).
 
 ## Health
 

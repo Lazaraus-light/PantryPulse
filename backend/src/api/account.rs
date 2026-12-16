@@ -13,10 +13,10 @@ use uuid::Uuid;
 
 use crate::{
     api::foods::food_key_scope,
-    audit::write_audit_log,
     auth::{find_user_by_id, verify_password, AuthenticatedUser},
     crypto::KeyScope,
     data_keys::create_key,
+    erasure::{compact_keys, erase_user},
     error::{AppError, ErrorResponse},
     health_consent::{self, HealthConsentStatus, UpdateHealthConsentRequest},
     rate_limit::enforce_rate_limit,
@@ -275,74 +275,14 @@ pub async fn delete_account(
         return Err(AppError::unauthorized("password did not match"));
     }
 
-    let mut tx = state.pool.begin().await?;
-    let household_ids = sqlx::query_scalar::<_, Uuid>(
-        "SELECT household_id FROM household_members WHERE user_id = $1",
-    )
-    .bind(auth.user.id)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    sqlx::query("DELETE FROM foods WHERE owner_user_id = $1 AND visibility = 'local'")
-        .bind(auth.user.id)
-        .execute(&mut *tx)
-        .await?;
-
-    let deleted = sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(auth.user.id)
-        .execute(&mut *tx)
-        .await?;
-
-    if deleted.rows_affected() == 0 {
+    if !erase_user(&state, auth.user.id).await? {
         return Err(AppError::not_found("account was not found"));
     }
-
-    let mut removed_households = Vec::new();
-    if !household_ids.is_empty() {
-        // Foods would otherwise stay behind without a household, and without
-        // the household's key nobody could read them.
-        sqlx::query(
-            r#"
-            DELETE FROM foods f
-            WHERE f.household_id = ANY($1)
-              AND f.visibility = 'household'
-              AND NOT EXISTS (
-                SELECT 1 FROM household_members hm WHERE hm.household_id = f.household_id
-              )
-            "#,
-        )
-        .bind(&household_ids)
-        .execute(&mut *tx)
-        .await?;
-        removed_households = sqlx::query_scalar::<_, Uuid>(
-            r#"
-            DELETE FROM households h
-            WHERE h.id = ANY($1)
-              AND NOT EXISTS (
-                SELECT 1 FROM household_members hm WHERE hm.household_id = h.id
-              )
-            RETURNING h.id
-            "#,
-        )
-        .bind(&household_ids)
-        .fetch_all(&mut *tx)
-        .await?;
-    }
-
-    write_audit_log(
-        &mut *tx,
-        None,
-        "account.deleted",
-        json!({ "user_id": auth.user.id }),
-    )
-    .await?;
-
-    tx.commit().await?;
-    // The stored keys are deleted together with the user and households.
-    state.crypto.forget(KeyScope::User(auth.user.id));
-    for household_id in removed_households {
-        state.crypto.forget(KeyScope::Household(household_id));
-    }
+    tokio::spawn(async move {
+        if let Err(error) = compact_keys(&state).await {
+            tracing::warn!(error = error.message, "failed to compact the key table; trying again within an hour");
+        }
+    });
     Ok(StatusCode::NO_CONTENT)
 }
 

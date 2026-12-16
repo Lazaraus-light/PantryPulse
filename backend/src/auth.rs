@@ -184,7 +184,7 @@ pub(crate) async fn authenticate_session(state: &AppState, token: &str) -> Resul
                must_change_password, temporary_password_used_at, password_changed_at,
                sessions_valid_after
         FROM users
-        WHERE id = $1
+        WHERE id = $1 AND erased_at IS NULL
         "#,
     )
     .bind(user_id)
@@ -367,7 +367,7 @@ pub async fn find_user_by_id(state: &AppState, user_id: Uuid) -> Result<UserReco
         SELECT id, profile_ciphertext, password_hash, role, is_active,
                must_change_password, temporary_password_used_at, password_changed_at
         FROM users
-        WHERE id = $1
+        WHERE id = $1 AND erased_at IS NULL
         "#,
     )
     .bind(user_id)

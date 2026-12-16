@@ -68,6 +68,7 @@ The backend is an Axum REST API with SQLx for PostgreSQL access. Modules are sep
 - `crypto`: payload encryption and blind indexes, with the opened keys held in memory
 - `key_wrap`: wraps data keys with the root key (`DATA_ENCRYPTION_KEY`)
 - `data_keys`: creates, stores and loads data keys, and upgrades older data at startup
+- `erasure`: deletes accounts by deleting their key, removes what is left after 30 days, and keeps restored backups from bringing accounts back
 - `ocr`: provider abstraction for local Tesseract, future AI-enhanced OCR, and future cloud OCR adapters
 
 ## Data Model
@@ -102,6 +103,9 @@ Core tables:
 - `auth_rate_limits`
 - `revoked_tokens`
 - `data_keys`
+- `maintenance_jobs`
+
+A deleted account keeps its `users` row, with `erased_at` set, until the 30-day job removes it. Queries on `users` must leave out erased users. [SECURITY.md](SECURITY.md#account-deletion) describes the steps.
 
 Private user payloads are stored as authenticated ciphertext (`BYTEA`) and decrypted only in the backend. Fields that need equality lookup, such as email and barcode, use HMAC blind indexes.
 

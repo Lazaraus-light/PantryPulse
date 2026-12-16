@@ -131,24 +131,19 @@ Then open `http://127.0.0.1:8088`.
 - Registration is invite-only by default after first-user bootstrap: `REGISTRATION_MODE=first_user_then_invite` and `ALLOW_PUBLIC_REGISTRATION=false`.
 - `AI_ASSIST_ENABLED=false` keeps AI optional for beta.
 - The default k3s `local-path` storage class is fine for a single-node test instance. Use managed storage for multi-node clusters.
-- Back up `DATA_ENCRYPTION_KEY` and PostgreSQL together.
+- Back up both `DATA_ENCRYPTION_KEY` and PostgreSQL, in different places.
 - The backend upgrades stored data before it answers requests. The startup probe allows 30 minutes. If that is not enough, the pod restarts and continues where it stopped.
 - To replace `DATA_ENCRYPTION_KEY`, add the old value to the secret as `DATA_ENCRYPTION_KEY_PREVIOUS`, set the new `DATA_ENCRYPTION_KEY`, and restart the backend. Remove the old value after the log says that stored keys use the new one.
 
 ## Backup And Restore
 
-Create a database backup:
-
 ```sh
-kubectl -n pantrypulse exec statefulset/postgres -- \
-  pg_dump -U pantrypulse pantrypulse > pantrypulse.sql
+PANTRYPULSE_RUNTIME=k3s scripts/backup.sh
+PANTRYPULSE_RUNTIME=k3s scripts/restore.sh backups/pantrypulse-20261216T020000Z-data.sql.gz
 ```
 
-Restore into a clean database:
+The backup has separate files for the data and the keys. Key files are deleted after 30 days, so deleted accounts can't be read from a backup after that. See [Backups](../../DEPLOYMENT.md#backups) for what to keep, and for how long. Volume snapshots contain the keys too; keep them for 30 days at most.
 
-```sh
-cat pantrypulse.sql | kubectl -n pantrypulse exec -i statefulset/postgres -- \
-  psql -U pantrypulse pantrypulse
-```
+The volume `backend-erasures` lists the deleted accounts. Keep it when you recreate the database, so a restored backup can't bring them back.
 
 For account-level portability, use the app's Settings > Data export/import flow.
