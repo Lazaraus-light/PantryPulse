@@ -15,6 +15,7 @@ Related documentation: [README](README.md), [Beta testing](BETA_TESTING.md), [Pr
 - Health samples accept `replace_existing` so running daily totals update in place; daily totals are stamped at local noon.
 - Dependencies updated to current releases across backend (axum 0.8, sqlx 0.9, jsonwebtoken 12, RustCrypto 0.11 generation), frontend (React 19, TypeScript 7, Vite 8.4, Vitest 5), Android (AGP 9.5, Gradle 9.9, Kotlin 2.4, compileSdk 37) and base images (Debian 13, Node 26, nginx 1.30).
 - Health data consent: health samples, phone sync and body measurements require explicit consent. Withdrawing it warns that registered health data must be removed and deletes it after a 48-hour grace period (cancelled by consenting again).
+- Fixed the "database operation failed" message that could appear right after the first sign-in to a new account.
 - Data loading on app start no longer lets one failing request blank unrelated screens. End-to-end tests updated for the current API and admin sections, and added to CI.
 - Security fixes from the 2026-11-27 review; see [SECURITY.md](SECURITY.md#security-review-2026-11-27). Password changes now end other sessions.
 
