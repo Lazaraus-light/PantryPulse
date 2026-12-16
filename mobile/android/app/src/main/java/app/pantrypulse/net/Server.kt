@@ -1,18 +1,21 @@
 package app.pantrypulse.net
 
 import android.content.Context
-import android.util.Base64
+import org.conscrypt.Conscrypt
 import java.io.IOException
 import java.net.URI
 import java.net.URL
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -88,9 +91,8 @@ object ServerAddress {
 
 object TlsPins {
     fun spkiSha256(certificate: X509Certificate): String =
-        Base64.encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded),
-            Base64.NO_WRAP
+        Base64.getEncoder().encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(certificate.publicKey.encoded)
         )
 
     /** Short, readable form for people to compare with the server's setup log. */
@@ -142,13 +144,36 @@ sealed interface ProbeResult {
     data class Failed(val message: String) : ProbeResult
 }
 
+/**
+ * TLS for the app's own connections, such as health sync.
+ *
+ * Android's built-in TLS doesn't offer post-quantum key exchange to apps
+ * (tested on Android 17), so the app brings Conscrypt, which does by default.
+ * Which certificates are trusted is still decided by Android or by the pin.
+ */
+private object AppTls {
+    private val provider by lazy { Conscrypt.newProvider() }
+
+    /** For servers with a certificate that Android trusts. */
+    val systemTrust: SSLSocketFactory by lazy {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        socketFactory(factory.trustManagers.filterIsInstance<X509TrustManager>().first())
+    }
+
+    fun socketFactory(trustManager: X509TrustManager): SSLSocketFactory =
+        SSLContext.getInstance("TLS", provider).apply { init(null, arrayOf(trustManager), null) }.socketFactory
+}
+
 object ServerHttp {
     private const val LIVE_PATH = "/api/health/live"
 
     fun open(config: ServerConfig, path: String): HttpsURLConnection {
         val connection = URL(config.baseUrl + path).openConnection() as HttpsURLConnection
-        config.spkiPin?.let { pin ->
-            connection.sslSocketFactory = socketFactory(PinnedTrustManager(pin))
+        if (config.spkiPin == null) {
+            connection.sslSocketFactory = AppTls.systemTrust
+        } else {
+            connection.sslSocketFactory = AppTls.socketFactory(PinnedTrustManager(config.spkiPin))
             // The pinned key identifies the server; home servers are reached by
             // IP address, which their self-signed certificate may not list.
             connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
@@ -176,7 +201,7 @@ object ServerHttp {
 
         val capture = CapturingTrustManager()
         val connection = (URL(baseUrl + LIVE_PATH).openConnection() as HttpsURLConnection).apply {
-            sslSocketFactory = socketFactory(capture)
+            sslSocketFactory = AppTls.socketFactory(capture)
             hostnameVerifier = HostnameVerifier { _, _ -> true }
             connectTimeout = 15_000
             readTimeout = 15_000
@@ -207,7 +232,4 @@ object ServerHttp {
     private fun unreachable(host: String) = ProbeResult.Failed(
         "Couldn't reach $host. Check the address, and that this phone is on the same network as your server."
     )
-
-    private fun socketFactory(trustManager: X509TrustManager): SSLSocketFactory =
-        SSLContext.getInstance("TLS").apply { init(null, arrayOf(trustManager), null) }.socketFactory
 }

@@ -29,6 +29,7 @@ Samples are uploaded to `/api/health/samples` with `provider_id: health_connect`
 ## How the app works
 
 - **Server choice:** `SetupActivity` normalizes the address to an `https://` origin and checks `/api/health/live`. Servers with a normally trusted certificate need nothing else. For a self-signed home server, the app records the SHA-256 of the certificate's public key (SPKI pin) after you confirm it. The WebView and the sync client then accept only that key. The server keeps its key when it renews the certificate, so the pin stays valid.
+- **TLS:** `ServerHttp` uses the bundled Conscrypt library instead of Android's TLS, because only Conscrypt offers post-quantum key exchange. See [Data In Motion](../../SECURITY.md#data-in-motion).
 - **Web app:** `MainActivity` loads the server's web app. Links to other sites open in the browser. Camera access (barcode scanning), photo capture (nutrition labels) and file pickers are wired to Android. Account export is saved through Android's file picker.
 - **Bridge:** the app injects `window.PantryPulseAndroid` with `WebViewCompat.addWebMessageListener`, restricted to the server's origin. The web app's `services/androidApp.ts` uses it for the **This phone** panel: status, turn sync on or off, sync now, Health Connect permissions, change server, save file.
 - **Background sync:** `SyncWorker` (WorkManager) runs every 6 hours with network access.

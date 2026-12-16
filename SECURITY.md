@@ -89,6 +89,8 @@ Report security problems privately through [GitHub's private vulnerability repor
 
 **No unencrypted uploads.** The web app refuses to send health samples, profile measurements and account imports over plain HTTP, except to a server on the same computer. The Android app and the iOS bridge accept only `https://` servers, and the iOS bridge doesn't follow redirects.
 
+**Android app.** Android's built-in TLS doesn't offer post-quantum key exchange to apps (tested on Android 17), so the app brings [Conscrypt](https://github.com/google/conscrypt) for health sync. Android, or the security code the user accepted, still decides which certificates are trusted. TLS fixes for these connections come with app updates, so Conscrypt must be kept current. It doesn't contact any server of its own. On Android 11 and newer, it reports the result, TLS version, cipher and duration of each connection to Android's statistics service on the phone.
+
 **Hash.** The apps send a SHA-256 hash of each health sample upload in a `Content-Digest` header (RFC 9530). The backend compares it before it stores anything and rejects a mismatch. Uploads without a hash, from apps older than this version, are still accepted. A later version will require it, and the changelog will announce that one release ahead.
 
 **Tested key exchange** (2026-12-16, against the self-hosted frontend image):
@@ -100,7 +102,10 @@ Report security problems privately through [GitHub's private vulnerability repor
 | WebKit 27.2 (Safari's engine) | TLS 1.3, X25519MLKEM768 |
 | iOS bridge upload code, run on macOS 27.2 | TLS 1.3, X25519MLKEM768 |
 | iOS bridge on an iPhone | Not tested |
-| Android app | Not tested. Android 10, the oldest supported version, has TLS 1.3. |
+| Android app, health sync and server check (Galaxy SM-S938B, Android 17) | TLS 1.3, X25519MLKEM768 |
+| Android app, pages (same phone, WebView 159) | TLS 1.3, X25519MLKEM768 |
+| Firefox 162 on Android (same phone) | TLS 1.3, X25519MLKEM768 |
+| Android app on Android 10 to 16 | Not tested. The app brings its own TLS library for health sync, so the result shouldn't depend on the Android version. Pages depend on the installed WebView. |
 
 | Server | Result |
 | --- | --- |
