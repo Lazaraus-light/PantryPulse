@@ -59,6 +59,11 @@ android {
         }
     }
 
+    packaging {
+        // Compress Conscrypt's libraries: people download the APK directly.
+        jniLibs.useLegacyPackaging = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -81,9 +86,19 @@ dependencies {
     implementation("com.google.android.material:material:1.14.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
+    // TLS with post-quantum key exchange. Keep it current: TLS fixes for the
+    // app's own connections come from here, not from Android updates.
+    implementation("org.conscrypt:conscrypt-android:2.10.0")
+
     "healthconnectImplementation"("androidx.health.connect:connect-client:1.1.0")
     // Proprietary Samsung Health Data SDK, gitignored; see README.md.
     "samsungImplementation"(files(rootProject.file("libs/samsung-health-data-api-1.1.0.aar")))
 
     testImplementation("junit:junit:4.13.2")
+    // The same library for the computer that runs the tests.
+    testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.10.0")
+}
+
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
 }
